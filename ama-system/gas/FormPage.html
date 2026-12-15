@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <!-- GAS本番では doGet の addMetaTag が有効。ここはローカルプレビュー用 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>受講申込 | エアコンマートアカデミー</title>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --card: #ffffff;
+      --ink: #1b2430;
+      --sub: #5b6573;
+      --muted: #9aa3ae;
+      --line: #e3e8ef;
+      --field: #c3ccd6;
+      --brand: #0f3d6e;
+      --brand-hover: #0a2c51;
+      --tint: #eaf2fb;
+      --tint-line: #cfe0f3;
+      --camp: #c2410c;
+      --camp-bg: #fff4ea;
+      --addr-bg: #fffbeb;
+      --addr-line: #ecd38a;
+      --danger: #b91c1c;
+      --danger-bg: #fef2f2;
+      --danger-line: #fca5a5;
+      --ok: #14532d;
+      --ok-bg: #f0fdf4;
+      --radius: 12px;
+      --tap: 44px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body, button, input, select, textarea {
+      font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Meiryo", "メイリオ", sans-serif;
+    }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.65; }
+    img { display: block; max-width: 100%; }
+    .hidden { display: none !important; }
+    .nowrap { white-space: nowrap; }
+
+    /* ---------- ヘッダー ---------- */
+    .appbar { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+    .appbar-in { max-width: 1040px; margin: 0 auto; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .brand { font-size: 13px; font-weight: 700; color: var(--brand); line-height: 1.3; }
+    .brand small { display: block; font-size: 10px; font-weight: 400; color: var(--sub); }
+    .steps { display: flex; gap: 4px; font-size: 11px; }
+    .steps span { padding: 4px 8px; border-radius: 999px; color: var(--sub); background: #f1f4f8; white-space: nowrap; }
+    .steps span.is-active { background: var(--brand); color: #fff; font-weight: 700; }
+
+    /* ---------- 全体レイアウト（PCは左メニュー＋本体、スマホは1列） ---------- */
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 14px 12px 64px; }
+    .preview-note { font-size: 11px; color: var(--sub); background: #e9eef5; padding: 6px 10px; border-radius: 8px; margin-bottom: 12px; }
+
+    .hero { border-radius: var(--radius); overflow: hidden; background: linear-gradient(120deg, #0f3d6e, #2b6cb0); aspect-ratio: 16 / 9; margin-bottom: 16px; position: relative; }
+    .hero img { width: 100%; height: 100%; object-fit: cover; }
+    .hero-text { position: absolute; inset: auto 0 0 0; padding: 16px; color: #fff; font-weight: 700; font-size: 18px; line-height: 1.4; background: linear-gradient(transparent, rgba(0,0,0,.45)); }
+    .hero-text small { display: block; font-size: 12px; font-weight: 400; opacity: .9; }
+    /* トップ画像が横長（ロゴ）のときは、白い枠に全体を収める */
+    .hero.is-logo { background: #fff; border: 1px solid var(--line); aspect-ratio: auto; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 22px 16px 18px; }
+    .hero.is-logo img { width: auto; max-width: 100%; height: auto; max-height: 64px; object-fit: contain; }
+    .hero.is-logo .hero-text { position: static; background: none; color: var(--brand); text-align: center; padding: 0; font-size: 17px; }
+    .hero.is-logo .hero-text small { color: var(--sub); opacity: 1; }
+
+    .layout { display: block; }
+    .side { display: none; }
+    @media (min-width: 960px) {
+      .wrap { padding: 24px 20px 80px; }
+      .hero { aspect-ratio: 16 / 5; margin-bottom: 24px; }
+      .hero-text { font-size: 24px; padding: 24px 28px; }
+      .hero.is-logo { gap: 30px; padding: 32px 24px 26px; }
+      .hero.is-logo img { max-height: 96px; }
+      .hero.is-logo .hero-text { font-size: 22px; padding: 0; }
+      .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
+      .side { display: block; position: sticky; top: 72px; font-size: 13px; }
+      .side-steps { list-style: none; margin: 0 0 20px; padding: 0; }
+      .side-steps li { padding: 6px 0 6px 12px; color: var(--sub); border-left: 3px solid transparent; }
+      .side-steps li.is-active { color: var(--brand); font-weight: 700; border-left-color: var(--brand); }
+      .side-links a, .side-links span { display: block; color: var(--sub); text-decoration: none; padding: 4px 0 4px 12px; font-size: 12px; }
+      .side-links a:hover { color: var(--brand); }
+      .side-links .mail-addr { font-size: 11.5px; }
+      .contact-sp { display: none; }
+    }
+    /* スマホ用のお問い合わせ欄 */
+    .contact-sp { margin: 8px 0 12px; padding: 16px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
+    .contact-sp-title { font-size: 14px; font-weight: 700; color: var(--brand); margin-bottom: 10px; }
+    .contact-btn { display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin-bottom: 8px; border: 2px solid var(--brand); border-radius: 10px; color: var(--brand); text-decoration: none; }
+    .contact-label { flex: none; font-size: 12px; font-weight: 700; color: #fff; background: var(--brand); border-radius: 999px; padding: 2px 10px; }
+    .contact-value { font-size: 15px; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+    .contact-rules { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--sub); }
+
+    /* ---------- カード ---------- */
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 3px rgba(15, 30, 60, .05); margin-bottom: 16px; }
+    .card-head { padding: 14px 16px 10px; }
+    .card-head h2 { margin: 0; font-size: 16px; color: var(--ink); }
+    .card-head p { margin: 4px 0 0; font-size: 12px; color: var(--sub); }
+    .card-body { padding: 4px 16px 16px; }
+    @media (min-width: 640px) { .card-head { padding: 18px 22px 10px; } .card-body { padding: 4px 22px 22px; } }
+
+    h1 { font-size: 20px; color: var(--brand); margin: 0 0 6px; }
+    .lead { font-size: 13px; color: var(--sub); margin: 0 0 14px; }
+
+    /* ---------- コース一覧（丸チェック＋詳細ボタン） ---------- */
+    .choice-list { border-top: 1px solid var(--line); }
+    .choice { border-bottom: 1px solid var(--line); }
+    .choice:last-child { border-bottom: none; }
+    .choice-row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
+    @media (min-width: 640px) { .choice-row { padding: 14px 22px; } }
+    .choice-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: var(--ink); min-height: var(--tap); -webkit-tap-highlight-color: transparent; }
+    .check { flex: 0 0 22px; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--field); position: relative; background: #fff; }
+    .choice.is-checked .check { background: var(--brand); border-color: var(--brand); }
+    .choice.is-checked .check::after { content: ""; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .choice-title { display: block; font-size: 14px; font-weight: 700; line-height: 1.45; }
+    .choice-price { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; line-height: 1.5; }
+    .pill-btn { flex: 0 0 auto; min-height: 34px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--brand); color: var(--brand); background: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .pill-btn[aria-expanded="true"] { background: var(--tint); }
+    .choice-detail { padding: 0 16px 14px 48px; font-size: 13px; color: var(--sub); }
+    @media (min-width: 640px) { .choice-detail { padding: 0 22px 16px 54px; } }
+
+    .camp-pill { display: inline-block; font-size: 10px; font-weight: 700; color: #fff; background: var(--camp); border-radius: 999px; padding: 1px 8px; margin-bottom: 3px; }
+    .price-was { display: block; font-size: 11px; color: var(--muted); }
+    .price-off { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 700; color: #fff; background: var(--camp); }
+    .price-main { font-weight: 700; color: var(--ink); }
+
+    .photos { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 8px 0 4px; -webkit-overflow-scrolling: touch; }
+    /* コース写真：16:9で横幅いっぱい（複数枚あるときは横にスワイプ） */
+    .photos img, .photo-ph { flex: 0 0 100%; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; scroll-snap-align: start; background: #e9eef5; }
+    .photo-ph { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; border: 1px dashed var(--field); }
+    .choice-detail .photos { margin-left: -32px; } /* 説明文の字下げを打ち消して、カードの幅いっぱいに出す */
+
+    /* ---------- 選んだコースの設定パネル ---------- */
+    .panel { background: var(--tint); border: 1px solid var(--tint-line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+    @media (min-width: 640px) { .panel { padding: 18px 20px; } }
+    .panel-photo { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; background: #dbe6f3; margin-bottom: 12px; }
+    .panel-photo.photo-ph { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--sub); border: 1px dashed #b7c9df; }
+    .panel-head { margin-bottom: 8px; }
+    .panel-title { font-size: 15px; font-weight: 700; color: var(--brand); line-height: 1.4; }
+    .panel-price { font-size: 12px; margin-top: 2px; }
+    .camp-applied { display: block; margin-top: 6px; padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--camp); background: var(--camp-bg); border: 1px solid var(--camp); }
+    .camp-banner { font-size: 12px; font-weight: 700; color: var(--camp); background: var(--camp-bg); border-radius: 8px; padding: 6px 10px; margin: 6px 0 4px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    @media (min-width: 640px) { .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } }
+
+    .venue-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+    .venue-tab { flex: 1 1 0; min-width: 0; min-height: var(--tap); padding: 8px 6px; border-radius: 999px; border: 1px solid var(--field); background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .venue-tab.is-active { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+    /* ---------- 入力欄 ---------- */
+    .field { padding: 8px 6px; margin: 4px -6px; border-radius: 8px; transition: background-color .12s ease; }
+    .label-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .label-text { font-size: 13px; font-weight: 700; }
+    .badge { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+    .badge-req { background: var(--brand); color: #fff; }
+    .badge-opt { background: #e8ecf1; color: var(--sub); }
+    input[type="text"], input[type="email"], input[type="tel"], select, textarea {
+      width: 100%; min-height: var(--tap); padding: 10px 12px; font-size: 16px; line-height: 1.4; color: var(--ink);
+      background-color: #fff; border: 1px solid var(--field); border-radius: 8px; -webkit-appearance: none; appearance: none;
+    }
+    select {
+      padding-right: 34px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%235b6573' stroke-width='1.6' fill='none'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px;
+    }
+    textarea { min-height: 128px; resize: vertical; line-height: 1.6; }
+    input::placeholder, textarea::placeholder { color: var(--muted); font-size: 14px; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px rgba(15, 61, 110, .15); }
+    .note { font-size: 11px; color: var(--sub); margin-top: 5px; }
+    .mark-key { font-weight: 700; color: var(--ink); background: linear-gradient(transparent 55%, #ffe58a 55%); padding: 0 2px; }
+    .card-head .note-small { font-size: 12px; color: var(--sub); margin-top: 4px; }
+    /* 姓・名を横に並べる（スマホでも1行） */
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .pair-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .pair-label { flex: none; font-size: 12px; font-weight: 700; color: var(--sub); min-width: 2em; text-align: center; }
+    .pair-item input { flex: 1; min-width: 0; }
+    .note-strong { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--brand); background: var(--tint); }
+    .alumni-caution { margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--camp); }
+
+    .is-invalid { background: var(--danger-bg) !important; }
+    .is-invalid input, .is-invalid select, .is-invalid textarea { border-color: var(--danger); }
+    .err { margin-top: 6px; font-size: 12px; font-weight: 700; color: var(--danger); }
+
+    .addr-zone { background: var(--addr-bg); border: 1px solid var(--addr-line); border-radius: 10px; padding: 12px 12px 4px; margin: 6px 0 10px; }
+    .addr-head { font-size: 13px; font-weight: 700; color: #78350f; }
+    .addr-head small { display: block; font-size: 11px; font-weight: 400; color: #92400e; margin-top: 2px; }
+
+    /* ---------- ボタン・メッセージ ---------- */
+    .actions { display: flex; flex-direction: column-reverse; gap: 10px; margin-top: 16px; }
+    @media (min-width: 520px) { .actions { flex-direction: row; justify-content: flex-end; } }
+    .btn { min-height: 50px; padding: 12px 28px; border-radius: 999px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid transparent; -webkit-tap-highlight-color: transparent; }
+    .btn-primary { background: var(--brand); color: #fff; }
+    @media (min-width: 520px) { .btn-primary { min-width: 260px; } }
+    .btn-primary:hover:not(:disabled) { background: var(--brand-hover); }
+    .btn:disabled { opacity: .6; cursor: not-allowed; }
+    .btn-sub { background: #fff; color: var(--ink); border-color: var(--field); }
+
+    .alert { padding: 10px 14px; font-size: 12px; font-weight: 700; border-radius: 10px; margin: 12px 0 0; }
+    .alert-err { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-line); }
+    .alert-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid #bbf7d0; margin: 0 0 14px; }
+    .alert-warn { background: var(--camp-bg); color: var(--camp); border: 1px solid #fdba74; margin: 0 0 14px; }
+
+    /* ---------- 確認・完了の表 ---------- */
+    .tbl { width: 100%; border-collapse: collapse; }
+    .tbl th, .tbl td { display: block; width: 100%; text-align: left; vertical-align: top; padding: 6px 0; font-size: 13px; }
+    .tbl th { color: var(--sub); font-size: 11px; font-weight: 700; padding-bottom: 0; }
+    .tbl td { font-weight: 700; padding-bottom: 12px; border-bottom: 1px solid var(--line); white-space: pre-line; overflow-wrap: anywhere; }
+    @media (min-width: 640px) {
+      .tbl th, .tbl td { display: table-cell; padding: 12px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
+      .tbl th { width: 30%; }
+    }
+    .item { padding: 6px 0; border-bottom: 1px dashed var(--line); white-space: normal; }
+    .item:first-child { padding-top: 0; }
+    .item:last-child { border-bottom: none; padding-bottom: 0; }
+    .item-sub { display: block; font-size: 12px; font-weight: 400; color: var(--sub); }
+    .flow { margin: 0; padding-left: 18px; font-size: 13px; }
+    .flow li { margin-bottom: 4px; }
+    .warn-box { padding: 10px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger-line); margin-bottom: 12px; }
+    .foot { text-align: center; font-size: 11px; color: var(--muted); margin-top: 24px; }
+
+    /* ---------- 読み込み中の表示（確認画面へ進むとき） ---------- */
+    .loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(245, 247, 250, .86); font-size: 13px; font-weight: 700; color: var(--brand); }
+    .spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid var(--tint-line); border-top-color: var(--brand); animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }
+  </style>
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-in">
+      <div class="brand">エアコンマートアカデミー<small>受講申込</small></div>
+      <nav class="steps" aria-label="申込手順">
+        <span id="step-1" class="is-active">1 入力</span>
+        <span id="step-2">2 確認</span>
+        <span id="step-3">3 完了</span>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div id="previewBanner" class="preview-note hidden">ローカルプレビュー表示中（送信はされません。入力 → 確認 → 完了の流れを確認できます）</div>
+
+    <div class="hero" id="hero">
+      <img id="heroImg" class="hidden" alt="講習の様子" />
+      <div class="hero-text">エアコンマートアカデミー 受講申込<small>大阪松原校・さいたま大宮校</small></div>
+    </div>
+
+    <div class="layout">
+      <aside class="side">
+        <ol class="side-steps">
+          <li id="side-1" class="is-active">1. コースと日程を選ぶ</li>
+          <li id="side-2">2. 内容の確認</li>
+          <li id="side-3">3. お申込み完了</li>
+        </ol>
+        <div class="side-links" id="sideLinks"></div>
+      </aside>
+
+      <div>
+        <!-- 1. 入力 -->
+        <main id="page-1">
+          <div id="loadErr" class="alert alert-err hidden">日程を読み込めませんでした。時間をおいてページを再読み込みしてください。</div>
+
+          <section class="card" id="row-courses">
+            <div class="card-head">
+              <h2>コースを選ぶ（複数選択可）</h2>
+              <p><span class="mark-key">4名以上の法人および団体</span>でお申込みの場合は、代表・窓口のご担当者様単位で承ります。</p>
+              <p class="note-small">※3名以内でのお申込みについては、一般講習でのお申込みになります。</p>
+            </div>
+            <div class="choice-list" id="courseList"></div>
+            <div id="err-courses" class="err hidden" style="padding: 0 16px 12px;"></div>
+          </section>
+
+          <div id="perCourse"></div>
+
+          <section class="card hidden" id="infoCard">
+            <div class="card-head">
+              <h2>お客様情報</h2>
+            </div>
+            <div class="card-body">
+              <div class="addr-zone">
+                <div class="addr-head">請求書と領収書の宛名になります<small>会社名・屋号が空欄の場合は、個人名のみ（お名前 様）が宛名になります。</small></div>
+                <div class="field" id="row-companyName">
+                  <div class="label-line"><label class="label-text" for="companyName">会社名・屋号</label><span class="badge badge-opt">任意</span></div>
+                  <input type="text" id="companyName" placeholder="例：株式会社日昌設備工業" autocomplete="organization" maxlength="100" />
+                  <div class="note">入力がある場合、宛名は「会社名（改行）お名前 様」になります。</div>
+                </div>
+                <div class="field" id="row-name">
+                  <div class="label-line"><label class="label-text" for="nameSei">お名前（お申込者様）</label><span class="badge badge-req">必須</span></div>
+                  <div class="pair">
+                    <label class="pair-item"><span class="pair-label">姓</span><input type="text" id="nameSei" placeholder="例：山田" autocomplete="family-name" maxlength="25" /></label>
+                    <label class="pair-item"><span class="pair-label">名</span><input type="text" id="nameMei" placeholder="例：太郎" autocomplete="given-name" maxlength="25" /></label>
+                  </div>
+                  <div class="note">漢字でご入力ください。</div>
+                  <div id="err-name" class="err hidden"></div>
+                </div>
+                <div class="field" id="row-kana">
+                  <div class="label-line"><label class="label-text" for="kanaSei">フリガナ（カタカナ）</label><span class="badge badge-req">必須</span></div>
+                  <div class="pair">
+                    <label class="pair-item"><span class="pair-label">セイ</span><input type="text" id="kanaSei" placeholder="例：ヤマダ" maxlength="25" /></label>
+                    <label class="pair-item"><span class="pair-label">メイ</span><input type="text" id="kanaMei" placeholder="例：タロウ" maxlength="25" /></label>
+                  </div>
+                  <div class="note">全角カタカナでご入力ください（ひらがなは自動でカタカナにします）。</div>
+                  <div id="err-kana" class="err hidden"></div>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="field" id="row-email">
+                  <div class="label-line"><label class="label-text" for="email">メールアドレス</label><span class="badge badge-req">必須</span></div>
+                  <input type="email" id="email" placeholder="例：yamada@example.co.jp" autocomplete="email" inputmode="email" maxlength="254" />
+                  <div id="err-email" class="err hidden"></div>
+                </div>
+                <div class="field" id="row-phone">
+                  <div class="label-line"><label class="label-text" for="phone">電話番号</label><span class="badge badge-req">必須</span></div>
+                  <input type="tel" id="phone" placeholder="例：090-1234-5678" autocomplete="tel-national" inputmode="tel" maxlength="20" />
+                  <div id="err-phone" class="err hidden"></div>
+                </div>
+              </div>
+
+              <div class="field" id="row-prefecture">
+                <div class="label-line"><label class="label-text" for="prefecture">お住まいの都道府県（法人所在地）</label><span class="badge badge-req">必須</span></div>
+                <select id="prefecture" autocomplete="address-level1"><option value="">都道府県を選択してください</option></select>
+                <div id="err-prefecture" class="err hidden"></div>
+              </div>
+
+              <div class="field" id="row-address">
+                <div class="label-line"><span class="label-text">郵便番号・都道府県以降の住所</span><span class="badge badge-opt">任意</span></div>
+                <div class="grid-2" style="grid-template-columns: minmax(0, 1fr);">
+                  <input type="text" id="postalCode" placeholder="例：580-0001" autocomplete="postal-code" inputmode="numeric" maxlength="8" aria-label="郵便番号" />
+                  <input type="text" id="streetAddress" placeholder="例：松原市〇〇 1-2-3 ビル4F" autocomplete="street-address" maxlength="200" aria-label="都道府県以降の住所" />
+                </div>
+                <div class="note-strong">請求書と領収書に住所が必要な方はご記入ください。</div>
+                <div id="err-postal" class="err hidden"></div>
+              </div>
+
+              <div class="field" id="row-payment">
+                <div class="label-line"><label class="label-text" for="paymentMethod">ご希望のお支払い方法</label><span class="badge badge-req">必須</span></div>
+                <select id="paymentMethod">
+                  <option value="" selected>選択してください</option>
+                  <option value="銀行振込">銀行振込</option>
+                  <option value="クレジットカード">クレジットカード</option>
+                </select>
+                <div id="err-payment" class="err hidden"></div>
+                <div class="note">担当者が確認後、メールでお送りする請求書のページからお支払いいただけます。</div>
+              </div>
+
+              <div class="field" id="row-note">
+                <div class="label-line"><label class="label-text" for="note">備考・連絡事項</label><span class="badge badge-opt">任意</span></div>
+                <textarea id="note" rows="5" maxlength="2000" placeholder="以下の2名で受講予定です。&#10;①田中 太郎（タナカ タロウ）&#10;②斎藤 次郎（サイトウ ジロウ）"></textarea>
+                <div class="note">申込者様以外が受講される場合や、複数名でお申込みの場合は、上記のように受講者様のお名前・フリガナをご記入ください。</div>
+              </div>
+
+              <div id="formErr" class="alert alert-err hidden"></div>
+              <div class="actions">
+                <button type="button" class="btn btn-primary" id="toConfirmBtn">入力内容を確認する</button>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- 2. 確認 -->
+        <section id="page-2" class="hidden">
+          <div class="card">
+            <div class="card-head">
+              <h2>ご入力内容の確認</h2>
+              <p>内容をご確認のうえ「申し込む」を押してください。修正する場合は「戻る」を押してください。</p>
+            </div>
+            <div class="card-body">
+              <div id="confirmAlumniWarn" class="warn-box hidden">※当日までに受講が完了していない区分を選択されていると受講できませんので注意してください。</div>
+              <table class="tbl" id="confirmTable"></table>
+              <div id="submitErr" class="alert alert-err hidden"></div>
+              <div class="actions">
+                <button type="button" class="btn btn-sub" id="backBtn">戻る</button>
+                <button type="button" class="btn btn-primary" id="submitBtn">申し込む</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 完了 -->
+        <section id="page-3" class="hidden">
+          <div class="card">
+            <div class="card-head"><h2>お申込みを受け付けました</h2></div>
+            <div class="card-body">
+              <div id="thanksAlert" class="alert alert-ok"></div>
+              <p id="thanksLead" class="lead"></p>
+              <table class="tbl" id="thanksTable"></table>
+              <h2 style="font-size: 15px; margin: 18px 0 8px;">このあとの流れ</h2>
+              <ol class="flow">
+                <li>担当者が内容を確認のうえ、請求書をメールでお送りします。</li>
+                <li>請求書のページから、期限までにお支払いください（クレジットカード・銀行振込）。</li>
+                <li>ご入金を確認しましたら、領収書と当日のご案内、受講前アンケートをお送りします。</li>
+                <li>講習の1週間前にも、あらためてご案内をお送りします。</li>
+              </ol>
+              <div class="actions">
+                <button type="button" class="btn btn-sub" id="restartBtn">別の申込を入力する</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <div class="contact-sp" id="contactSp"></div>
+    <div class="foot">エアコンマートアカデミー（株式会社日昌設備工業）</div>
+  </div>
+
+  <div id="loading" class="loading hidden" role="status" aria-live="polite"><div class="spinner"></div>入力内容を確認しています…</div>
+
+  <script id="formData" type="application/json"><?!= formDataJson ?></script>
+
+  <script>
+    'use strict';
+
+    /* ========== ローカルプレビュー用データ（本番はGASから届く） ========== */
+    function previewData() {
+      const d = new Date();
+      const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const rows = [
+        ['取付講習', '大阪校', '2027-02-13', '2027年2月13日(土)〜14日(日)', 5], ['取付講習', '埼玉校', '2027-02-27', '2027年2月27日(土)〜28日(日)', 2],
+        ['取付講習', '大阪校', '2027-03-06', '2027年3月6日(土)〜7日(日)', 6], ['取付講習', '埼玉校', '2027-03-20', '2027年3月20日(土)〜21日(日)', 4],
+        ['家庭用洗浄講習', '大阪校', '2027-02-15', '2027年2月15日(月)', 4], ['家庭用洗浄講習', '埼玉校', '2027-03-01', '2027年3月1日(月)', 1],
+        ['業務用洗浄講習', '大阪校', '2027-02-16', '2027年2月16日(火)', 2], ['業務用洗浄講習', '埼玉校', '2027-03-23', '2027年3月23日(火)', 4],
+        ['プラス1日練習パック', '大阪校', '2027-02-17', '2027年2月17日(水)', 6], ['プラス1日練習パック', '埼玉校', '2027-03-02', '2027年3月2日(火)', 8],
+      ];
+      const schedules = { '取付講習': [], '家庭用洗浄講習': [], '業務用洗浄講習': [], 'プラス1日練習パック': [] };
+      rows.forEach(([c, v, s, label, rem]) => {
+        schedules[c].push({
+          label: `${v}｜${s}｜${c}`, venue: v, start: s, dateLabel: label, remaining: rem,
+          byPlan: c === 'プラス1日練習パック' ? { A: 2, B: rem, C: Math.min(rem, 3) } : null,
+        });
+      });
+      return {
+        today,
+        courses: [
+          { key: '取付講習', label: 'エアコン取付講習（2日間）', listPrice: 79800, listLabel: '定価', description: 'ルームエアコンの取付を、2日間の座学と実技で学ぶ講習です。',
+            campaign: { discount: 10000, applyFrom: '', applyUntil: '2027-06-30', text: '2027年6月30日（水）までのお申込みで、定価79,800円（税抜）から10,000円OFF' } },
+          { key: '家庭用洗浄講習', label: '家庭用エアコン洗浄講習（1日間）', listPrice: 59800, listLabel: '定価', description: '家庭用エアコンの分解洗浄を、1日で学ぶ講習です。', campaign: null },
+          { key: '業務用洗浄講習', label: '業務用エアコン洗浄講習（1日間）', listPrice: 64800, listLabel: '定価', description: '業務用エアコンの洗浄を、1日で学ぶ講習です。', campaign: null },
+          { key: 'プラス1日練習パック', label: 'プラス1日練習パック（1日間）', listPrice: 14800, listLabel: '定価', needsPlan: true, description: '受講を終えた方が、もう1日じっくり実技を練習できるパックです。お弁当の無料配布はありません。', campaign: null },
+        ],
+        venues: [{ key: '大阪校', label: '大阪松原校' }, { key: '埼玉校', label: 'さいたま大宮校' }],
+        alumniPlans: [
+          { code: 'A', label: 'A枠（取付）', note: '取付講習を修了（予定含む）' },
+          { code: 'B', label: 'B枠（家庭用）', note: '家庭用洗浄講習を修了（予定含む）' },
+          { code: 'C', label: 'C枠（業務用）', note: '業務用洗浄講習を修了（予定含む）' },
+        ],
+        maxHeadcount: 10,
+        rulesUrl: 'https://aircon-ama.com/rules',
+        contactTel: '0120-711-997',
+        contactMail: 'a_m_academy@nissho-sk.co.jp',
+        schedules,
+        photos: { hero: [], courses: {} },
+      };
+    }
+
+    function readData() {
+      const el = document.getElementById('formData');
+      const raw = el ? el.textContent.trim() : '';
+      if (!raw || raw.indexOf('<' + '?') !== -1) return null;
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    }
+
+    const HAS_GAS = typeof google !== 'undefined' && google.script && google.script.run;
+    const SERVER_DATA = readData();
+    const IS_PREVIEW = !SERVER_DATA || !HAS_GAS;
+    const DATA = SERVER_DATA || previewData();
+    const LOAD_ERROR = !!DATA.loadError;
+
+    const $ = id => document.getElementById(id);
+    const COURSE_ORDER = (DATA.courses || []).map(c => c.key);
+    const COURSES = {};
+    (DATA.courses || []).forEach(c => { COURSES[c.key] = c; });
+    const VENUES = DATA.venues || [];
+    const VENUE_LABEL = {};
+    VENUES.forEach(v => { VENUE_LABEL[v.key] = v.label; });
+    const SCHEDULES = DATA.schedules || {};
+    const PHOTOS = DATA.photos || { hero: [], courses: {} };
+    const TODAY = DATA.today;
+    const MAX = DATA.maxHeadcount || 10;
+    const SEAT_SHOW = 2;   // 残席がこの数以下のときだけ、残りの人数を表示する
+    const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
+
+    if (IS_PREVIEW) $('previewBanner').classList.remove('hidden');
+    if (LOAD_ERROR) $('loadErr').classList.remove('hidden');
+
+    /* ========== 状態 ========== */
+    const state = {};
+    function resetState() {
+      COURSE_ORDER.forEach(c => {
+        state[c] = { selected: false, open: false, venue: VENUES[0] ? VENUES[0].key : '', eventLabel: '', headcount: 1, alumniPlan: '' };
+      });
+    }
+    resetState();
+    let pendingPayload = null;
+    let isSubmitting = false;
+
+    /* ========== 共通部品 ========== */
+    function esc(v) {
+      return (v === null || v === undefined ? '' : String(v)).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    const yen = n => Number(n || 0).toLocaleString('ja-JP') + '円';
+    const withTax = ex => Number(ex) + Math.round(Number(ex) * 0.1);
+    const keyIdx = c => COURSE_ORDER.indexOf(c);
+    const toHalf = s => String(s || '').replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xFEE0));
+    const oneSpace = s => String(s || '').replace(/[　\s]+/g, ' ').trim();
+    const toKana = s => oneSpace(s).replace(/[ぁ-ゖ]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+
+    /** キャンペーン判定は申込日だけ（GASの Pricing.gs と同じ） */
+    function campaignActive(c) {
+      const cp = c.campaign;
+      if (!cp || !(Number(cp.discount) > 0)) return false;
+      if (cp.applyFrom && TODAY < cp.applyFrom) return false;
+      if (cp.applyUntil && TODAY > cp.applyUntil) return false;
+      return true;
+    }
+    const discountOf = c => campaignActive(c) ? Number(c.campaign.discount) : 0;
+
+    function priceHtml(c, suffix) {
+      const disc = discountOf(c);
+      const unit = Number(c.listPrice) - disc;
+      const tail = suffix ? `<span class="nowrap">${esc(suffix)}</span>` : '';
+      const main = `<span class="nowrap price-main">${yen(unit)}（税抜）</span> ／ <span class="nowrap">${yen(withTax(unit))}（税込）</span>${tail}`;
+      if (!disc) return main;
+      return `<span class="price-was"><span class="nowrap">${esc(c.listLabel || '定価')} <s>${yen(c.listPrice)}</s>（税抜）</span><span class="price-off">${yen(disc)}OFF</span></span>${main}`;
+    }
+
+    const photosOf = c => (PHOTOS.courses && PHOTOS.courses[c]) || [];
+    const slotsFor = (c, venue) => (SCHEDULES[c] || []).filter(s => s.venue === venue && Number(s.remaining) > 0);
+    const findSlot = (c, label) => (SCHEDULES[c] || []).find(s => s.label === label) || null;
+    const planOf = label => (DATA.alumniPlans || []).find(p => p.label === label) || null;
+
+    function leftFor(c) {
+      const st = state[c];
+      const slot = st.eventLabel ? findSlot(c, st.eventLabel) : null;
+      if (!slot) return null;
+      const plan = planOf(st.alumniPlan);
+      if (plan && slot.byPlan) return Number(slot.byPlan[plan.code]) || 0;
+      return Number(slot.remaining) || 0;
+    }
+
+    /* ========== トップ画像 ========== */
+    if (PHOTOS.hero && PHOTOS.hero[0]) {
+      const img = $('heroImg');
+      img.onload = () => {
+        // 横長（幅が高さの3倍以上）ならロゴとして白枠に収める。写真なら大きく表示
+        $('hero').classList.toggle('is-logo', img.naturalWidth >= img.naturalHeight * 3);
+        img.classList.remove('hidden');
+      };
+      img.src = PHOTOS.hero[0];
+    }
+
+    /* ========== 左メニュー（PC） ========== */
+    $('sideLinks').innerHTML =
+      (DATA.rulesUrl ? `<a href="${esc(DATA.rulesUrl)}" target="_blank" rel="noopener">利用規約</a>` : '') +
+      (DATA.contactTel ? `<a href="tel:${esc(String(DATA.contactTel).replace(/-/g, ''))}">お電話：${esc(DATA.contactTel)}</a>` : '') +
+      (DATA.contactMail ? `<a href="mailto:${esc(DATA.contactMail)}" class="mail-addr">メール：<br>${esc(DATA.contactMail)}</a>` : '');
+    // スマホ：ページ下にお問い合わせ先を目立たせて表示（PCでは左の欄に出るので出さない）
+    $('contactSp').innerHTML =
+      '<div class="contact-sp-title">お問い合わせ</div>' +
+      (DATA.contactTel ? `<a class="contact-btn" href="tel:${esc(String(DATA.contactTel).replace(/-/g, ''))}"><span class="contact-label">お電話</span><span class="contact-value">${esc(DATA.contactTel)}</span></a>` : '') +
+      (DATA.contactMail ? `<a class="contact-btn" href="mailto:${esc(DATA.contactMail)}"><span class="contact-label">メール</span><span class="contact-value">${esc(DATA.contactMail)}</span></a>` : '') +
+      (DATA.rulesUrl ? `<a class="contact-rules" href="${esc(DATA.rulesUrl)}" target="_blank" rel="noopener">利用規約</a>` : '');
+
+    /* ========== コース一覧 ========== */
+    $('prefecture').insertAdjacentHTML('beforeend', PREFECTURES.map(p => `<option value="${p}">${p}</option>`).join(''));
+
+    function renderCourseList() {
+      $('courseList').innerHTML = COURSE_ORDER.map(c => {
+        const m = COURSES[c];
+        const st = state[c];
+        const photos = photosOf(c);
+        const none = !(SCHEDULES[c] || []).some(s => Number(s.remaining) > 0);
+        return `
+          <div class="choice ${st.selected ? 'is-checked' : ''}" data-course="${esc(c)}">
+            <div class="choice-row">
+              <button type="button" class="choice-main" data-role="toggle" aria-pressed="${st.selected}" ${none ? 'disabled' : ''}>
+                <span class="check" aria-hidden="true"></span>
+                <span>
+                  ${campaignActive(m) ? '<span class="camp-pill">キャンペーン実施中</span>' : ''}
+                  <span class="choice-title">${esc(m.label)}</span>
+                  <span class="choice-price">${none ? '現在お申込みいただける日程はありません' : priceHtml(m)}</span>
+                </span>
+              </button>
+              <button type="button" class="pill-btn" data-role="detail" aria-expanded="${st.open}">詳細</button>
+            </div>
+            <div class="choice-detail ${st.open ? '' : 'hidden'}">
+              ${esc(m.description || '')}
+              <div class="photos">${photos.length
+                ? photos.map(u => `<img src="${esc(u)}" alt="${esc(m.label)}の様子" loading="lazy" />`).join('')
+                : '<div class="photo-ph">講習の写真（準備中）</div>'}</div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    $('courseList').addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const c = btn.closest('.choice').dataset.course;
+      if (btn.dataset.role === 'detail') {
+        state[c].open = !state[c].open;
+      } else {
+        state[c].selected = !state[c].selected;
+        if (state[c].selected) clearErr('row-courses', 'err-courses');
+      }
+      renderCourseList();
+      renderPanels();
+    });
+
+    const selected = () => COURSE_ORDER.filter(c => state[c].selected);
+
+    /* ========== 選んだコースの設定パネル ========== */
+    function renderPanels() {
+      const list = selected();
+      $('infoCard').classList.toggle('hidden', !list.length);
+      $('perCourse').innerHTML = list.map(c => {
+        const k = keyIdx(c);
+        const m = COURSES[c];
+        const st = state[c];
+        const photo = photosOf(c)[0];
+        const tabs = VENUES.map(v => `
+          <button type="button" class="venue-tab ${st.venue === v.key ? 'is-active' : ''}" data-course="${esc(c)}" data-venue="${esc(v.key)}" aria-pressed="${st.venue === v.key}">${esc(v.label)}</button>`).join('');
+        const alumni = m.needsPlan ? `
+          <div class="field" id="row-${k}-alumni">
+            <div class="label-line"><label class="label-text" for="alumni_${k}">参加区分</label><span class="badge badge-req">必須</span></div>
+            <select id="alumni_${k}" data-course="${esc(c)}" data-role="alumni">
+              <option value="">選択してください</option>
+              ${(DATA.alumniPlans || []).map(p => `<option value="${esc(p.label)}" ${st.alumniPlan === p.label ? 'selected' : ''}>${esc(p.label)}：${esc(p.note)}</option>`).join('')}
+            </select>
+            <div class="alumni-caution">当日までに受講が完了している区分のみご選択ください。</div>
+            <div class="note">${esc(m.label.replace(/（.*$/, ''))}は、受講した校舎に関係なく、どちらの校舎でもご参加いただけます。</div>
+            <div id="err-${k}-alumni" class="err hidden"></div>
+          </div>` : '';
+
+        return `
+          <section class="panel">
+            ${photo ? `<img class="panel-photo" src="${esc(photo)}" alt="${esc(m.label)}の様子" loading="lazy" />` : '<div class="panel-photo photo-ph">講習の写真（準備中）</div>'}
+            <div class="panel-head">
+              <div>
+                ${campaignActive(m) ? '<span class="camp-pill">キャンペーン実施中</span>' : ''}
+                <div class="panel-title">${esc(m.label)}</div>
+                <div class="panel-price">${priceHtml(m, '／1名')}</div>
+              </div>
+            </div>
+            ${campaignActive(m) && m.campaign.text ? `<div class="camp-banner">${esc(m.campaign.text)}</div>` : ''}
+            ${alumni}
+            <div class="field" id="row-${k}-sched">
+              <div class="label-line"><label class="label-text" for="sched_${k}">会場と日程</label><span class="badge badge-req">必須</span></div>
+              <div class="venue-tabs">${tabs}</div>
+              <select id="sched_${k}" data-course="${esc(c)}" data-role="sched"></select>
+              <div id="err-${k}-sched" class="err hidden"></div>
+            </div>
+            <div class="field">
+              <div class="label-line"><label class="label-text" for="cnt_${k}">申込人数</label><span class="badge badge-req">必須</span></div>
+              <select id="cnt_${k}" data-course="${esc(c)}" data-role="cnt"></select>
+              <div id="cntNote_${k}" class="note"></div>
+            </div>
+          </section>`;
+      }).join('');
+      list.forEach(populateSchedule);
+    }
+
+    function populateSchedule(c) {
+      const k = keyIdx(c);
+      const sel = $('sched_' + k);
+      const st = state[c];
+      if (!sel) return;
+      const slots = slotsFor(c, st.venue);
+      if (!slots.length) {
+        sel.innerHTML = `<option value="">${esc(VENUE_LABEL[st.venue] || '')}の受付中の日程はありません</option>`;
+        st.eventLabel = '';
+      } else {
+        const byYear = {};
+        slots.forEach(s => { (byYear[s.start.slice(0, 4)] = byYear[s.start.slice(0, 4)] || []).push(s); });
+        sel.innerHTML = '<option value="">日程を選択してください</option>' + Object.keys(byYear).sort().map(y =>
+          `<optgroup label="${y}年">` + byYear[y].map(s => {
+            const r = Number(s.remaining);
+            return `<option value="${esc(s.label)}">${esc(String(s.dateLabel).replace(/^\d{4}年/, ''))}${r <= SEAT_SHOW ? `（残り${r}名）` : ''}</option>`;
+          }).join('') + '</optgroup>').join('');
+        if (!slots.some(s => s.label === st.eventLabel)) st.eventLabel = '';
+        sel.value = st.eventLabel;
+      }
+      populateHeadcount(c);
+    }
+
+    function populateHeadcount(c) {
+      const k = keyIdx(c);
+      const sel = $('cnt_' + k);
+      const st = state[c];
+      if (!sel) return;
+      const left = leftFor(c);
+      const max = Math.max(1, Math.min(MAX, left === null ? MAX : left));
+      if (st.headcount > max) st.headcount = max;
+      let html = '';
+      for (let n = 1; n <= max; n++) html += `<option value="${n}">${n}名</option>`;
+      sel.innerHTML = html;
+      sel.value = String(st.headcount);
+      // 残席は2名以下になったときだけ数を出す。それ以外は「お申込み可能です。」
+      $('cntNote_' + k).textContent = left === null ? 'お申込み可能です。'
+        : left <= 0 ? 'この区分は満席です。別の日程をお選びください。'
+        : left <= SEAT_SHOW ? `残席わずか（あと${left}名）です。お早めにお申込みください。`
+        : 'お申込み可能です。';
+    }
+
+    $('perCourse').addEventListener('click', e => {
+      const tab = e.target.closest('.venue-tab');
+      if (!tab) return;
+      const c = tab.dataset.course;
+      if (state[c].venue === tab.dataset.venue) return;
+      state[c].venue = tab.dataset.venue;
+      state[c].eventLabel = '';
+      tab.parentElement.querySelectorAll('.venue-tab').forEach(t => {
+        const on = t.dataset.venue === state[c].venue;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-pressed', String(on));
+      });
+      populateSchedule(c);
+    });
+
+    $('perCourse').addEventListener('change', e => {
+      const el = e.target;
+      const c = el.dataset.course;
+      if (!c) return;
+      const k = keyIdx(c);
+      const st = state[c];
+      if (el.dataset.role === 'sched') {
+        st.eventLabel = el.value;
+        populateHeadcount(c);
+        if (el.value) clearErr(`row-${k}-sched`, `err-${k}-sched`);
+      } else if (el.dataset.role === 'cnt') {
+        st.headcount = Math.max(1, parseInt(el.value, 10) || 1);
+      } else if (el.dataset.role === 'alumni') {
+        st.alumniPlan = el.value;
+        populateHeadcount(c);
+        if (el.value) clearErr(`row-${k}-alumni`, `err-${k}-alumni`);
+      }
+    });
+
+    /* ========== エラー表示 ========== */
+    function markErr(rowId, errId, msg) {
+      const r = $(rowId); const e = $(errId);
+      if (r) r.classList.add('is-invalid');
+      if (e) { e.textContent = msg; e.classList.remove('hidden'); }
+    }
+    function clearErr(rowId, errId) {
+      const r = $(rowId); const e = $(errId);
+      if (r) r.classList.remove('is-invalid');
+      if (e) { e.textContent = ''; e.classList.add('hidden'); }
+    }
+    const TOP = [
+      ['nameSei', 'row-name', 'err-name'], ['nameMei', 'row-name', 'err-name'],
+      ['kanaSei', 'row-kana', 'err-kana'], ['kanaMei', 'row-kana', 'err-kana'], ['email', 'row-email', 'err-email'],
+      ['phone', 'row-phone', 'err-phone'], ['prefecture', 'row-prefecture', 'err-prefecture'], ['postalCode', 'row-address', 'err-postal'],
+      ['paymentMethod', 'row-payment', 'err-payment'],
+    ];
+    TOP.forEach(([id, row, err]) => ['input', 'change'].forEach(ev => $(id).addEventListener(ev, () => clearErr(row, err))));
+    // 姓・名は欄の中のスペースを取り除く（フリガナはひらがな→カタカナ）
+    const noSpace = s => String(s || '').replace(/[　\s]+/g, '');
+    ['kanaSei', 'kanaMei'].forEach(id => $(id).addEventListener('blur', e => { e.target.value = noSpace(toKana(e.target.value)); }));
+    ['nameSei', 'nameMei'].forEach(id => $(id).addEventListener('blur', e => { e.target.value = noSpace(e.target.value); }));
+    // 電話番号：ブラウザの自動入力で「+81 …」になっても、国内の「0…」に直す
+    const jpPhone = v => toHalf(String(v || '')).trim()
+      .replace(/^\+?\s*81[\s-]*(\(0\)[\s-]*)?/, '0')
+      .replace(/[ー－‐―−]/g, '-').replace(/[^\d-]/g, '');
+    ['change', 'blur'].forEach(ev => $('phone').addEventListener(ev, e => { if (e.target.value) e.target.value = jpPhone(e.target.value); }));
+
+    function clearAllErr() {
+      clearErr('row-courses', 'err-courses');
+      TOP.forEach(([, row, err]) => clearErr(row, err));
+      COURSE_ORDER.forEach((_, k) => { clearErr(`row-${k}-sched`, `err-${k}-sched`); clearErr(`row-${k}-alumni`, `err-${k}-alumni`); });
+      $('formErr').classList.add('hidden');
+    }
+
+    /* ========== 画面切り替え ========== */
+    function setPage(n) {
+      [1, 2, 3].forEach(i => {
+        $('page-' + i).classList.toggle('hidden', i !== n);
+        $('step-' + i).classList.toggle('is-active', i === n);
+        $('side-' + i).classList.toggle('is-active', i === n);
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    const fillTable = (el, rows) => { el.innerHTML = rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join(''); };
+
+    /** ご請求予定額の下に「キャンペーン割引 合計◯円OFF 適用済み」を出す（割引がなければ空） */
+    function campTotal(items) {
+      const d = items.reduce((t, i) => t + (Number(i.discountTotal) || 0), 0);
+      return d > 0 ? `<span class="camp-applied">✓ キャンペーン割引 <span class="nowrap">${yen(d)}OFF</span> 適用後の金額です</span>` : '';
+    }
+    function itemHtml(it) {
+      const disc = it.discountTotal ? `<span class="camp-applied">✓ キャンペーン割引 適用済み<span class="nowrap">（${yen(it.discountTotal / it.people)}OFF × ${it.people}名）</span></span>` : '';
+      return (`
+        <div class="item">・${esc(it.courseLabel)}
+          <span class="item-sub">${esc(it.venueLabel)}　${esc(it.dateLabel)}${it.alumniPlan ? '／' + esc(it.alumniPlan) : ''}</span>
+          <span class="item-sub"><span class="nowrap">${it.people}名 × ${yen(it.listPrice)}</span>${it.discountTotal ? ` − ${yen(it.discountTotal)}` : ''} ＝ <span class="nowrap">${yen(it.exTax)}（税抜）</span> ／ <span class="nowrap">${yen(it.incTax)}（税込）</span></span>
+          ${disc}
+        </div>`).replace(/\n\s*/g, '');
+    }
+
+    function buildInvoiceAddress(postal, pref, street) {
+      if (!postal && !street) return '';
+      let s = street || '';
+      if (s.indexOf(pref) === 0) s = s.slice(pref.length).trim();
+      return [postal ? `〒${postal}` : '', `${pref}${s}`].filter(Boolean).join(' ');
+    }
+
+    function newToken() {
+      if (window.crypto && crypto.getRandomValues) {
+        const a = new Uint8Array(16);
+        crypto.getRandomValues(a);
+        return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+      }
+      return Date.now().toString(36) + Math.random().toString(36).slice(2);
+    }
+
+    /* ========== 入力 → 確認 ========== */
+    $('toConfirmBtn').addEventListener('click', () => {
+      clearAllErr();
+      const problems = [];
+      let first = null;
+      const flag = (row, err, msg, label) => { markErr(row, err, msg); problems.push(label); if (!first) first = $(row); };
+
+      const list = selected();
+      if (!list.length) flag('row-courses', 'err-courses', 'ご希望のコースを選択してください。', 'コース');
+
+      const items = [];
+      list.forEach(c => {
+        const k = keyIdx(c);
+        const m = COURSES[c];
+        const st = state[c];
+        const slot = st.eventLabel ? findSlot(c, st.eventLabel) : null;
+        if (m.needsPlan && !st.alumniPlan) flag(`row-${k}-alumni`, `err-${k}-alumni`, '参加区分を選択してください。', `${m.label}（参加区分）`);
+        if (!slot) flag(`row-${k}-sched`, `err-${k}-sched`, `${m.label}の日程を選択してください。`, `${m.label}（日程）`);
+        else {
+          const left = leftFor(c);
+          if (left !== null && st.headcount > left) flag(`row-${k}-sched`, `err-${k}-sched`, left <= SEAT_SHOW ? `この日程の残席は${left}名です。人数か日程を変更してください。` : 'この日程は、選んだ人数ではお申込みいただけません。人数か日程を変更してください。', `${m.label}（残席）`);
+        }
+        const discountTotal = discountOf(m) * st.headcount;
+        const exTax = Number(m.listPrice) * st.headcount - discountTotal;
+        items.push({
+          course: c, courseLabel: m.label, eventLabel: st.eventLabel,
+          venueLabel: VENUE_LABEL[st.venue] || '', dateLabel: slot ? slot.dateLabel : '',
+          people: st.headcount, alumniPlan: m.needsPlan ? st.alumniPlan : '',
+          listPrice: Number(m.listPrice), discountTotal, exTax, incTax: withTax(exTax),
+        });
+      });
+
+      const company = oneSpace($('companyName').value);
+      const sei = noSpace($('nameSei').value), mei = noSpace($('nameMei').value);
+      const kSei = noSpace(toKana($('kanaSei').value)), kMei = noSpace(toKana($('kanaMei').value));
+      const name = sei && mei ? `${sei} ${mei}` : '';      // サーバーへは従来どおり「姓 名」で送る
+      const kana = kSei && kMei ? `${kSei} ${kMei}` : '';
+      const email = $('email').value.trim();
+      const phone = jpPhone($('phone').value);
+      $('phone').value = phone;
+      const pref = $('prefecture').value;
+      const postalDigits = toHalf($('postalCode').value).replace(/\D/g, '');
+      const street = oneSpace($('streetAddress').value);
+      const payment = $('paymentMethod').value;
+      const note = $('note').value.trim();
+      $('nameSei').value = sei; $('nameMei').value = mei;
+      $('kanaSei').value = kSei; $('kanaMei').value = kMei;
+
+      if (!name) flag('row-name', 'err-name', !sei && !mei ? 'お名前（姓・名）を入力してください。' : (!sei ? '姓' : '名') + 'を入力してください。', 'お名前');
+      if (!kana) flag('row-kana', 'err-kana', !kSei && !kMei ? 'フリガナ（セイ・メイ）を入力してください。' : (!kSei ? 'セイ' : 'メイ') + 'を入力してください。', 'フリガナ');
+      else if (!/^[ァ-ヴー・ ]+$/.test(kana)) flag('row-kana', 'err-kana', 'フリガナは全角カタカナで入力してください（例：ヤマダ／タロウ）。', 'フリガナ（形式）');
+      if (!email) flag('row-email', 'err-email', 'メールアドレスを入力してください。', 'メールアドレス');
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) flag('row-email', 'err-email', 'メールアドレスの形式が正しくありません。', 'メールアドレス（形式）');
+      if (!phone) flag('row-phone', 'err-phone', '電話番号を入力してください。', '電話番号');
+      else if (!/^0\d{9,10}$/.test(phone.replace(/-/g, ''))) flag('row-phone', 'err-phone', '電話番号は半角数字10〜11桁でご入力ください（例：090-1234-5678）。', '電話番号（形式）');
+      if (!pref) flag('row-prefecture', 'err-prefecture', '都道府県を選択してください。', '都道府県');
+      if (postalDigits && postalDigits.length !== 7) flag('row-address', 'err-postal', '郵便番号は7桁でご入力ください（例：580-0001）。', '郵便番号（形式）');
+      if (!payment) flag('row-payment', 'err-payment', 'お支払い方法を選択してください。', 'お支払い方法');
+
+      if (problems.length) {
+        $('formErr').textContent = `入力内容をご確認ください：${problems.join('、')}`;
+        $('formErr').classList.remove('hidden');
+        if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+
+      const postal = postalDigits ? `${postalDigits.slice(0, 3)}-${postalDigits.slice(3)}` : '';
+      const invoiceAddress = buildInvoiceAddress(postal, pref, street);
+      const addressee = company ? `${company}\n${name} 様` : `${name} 様`;
+      const totalEx = items.reduce((s, i) => s + i.exTax, 0);
+      const totalInc = items.reduce((s, i) => s + i.incTax, 0);
+
+      pendingPayload = {
+        submissionToken: newToken(),
+        courseItems: items.map(i => ({ course: i.course, eventLabel: i.eventLabel, headcount: i.people, alumniPlan: i.alumniPlan })),
+        companyName: company, name, kana, email, phone, prefecture: pref, postalCode: postal, streetAddress: street,
+        paymentMethod: payment, note, expectedTotalExTax: totalEx,
+        _view: { items, addressee, invoiceAddress, totalEx, totalInc },
+      };
+
+      $('confirmAlumniWarn').classList.toggle('hidden', !items.some(i => COURSES[i.course].needsPlan));
+      fillTable($('confirmTable'), [
+        [`お申込み内容（${items.length}コース）`, items.map(itemHtml).join('')],
+        ['ご請求予定額', `<span class="nowrap">${yen(totalEx)}（税抜）</span> ／ <span class="nowrap">${yen(totalInc)}（税込）</span>` + campTotal(items)],
+        ['請求書・領収書の宛名', esc(addressee)],
+        ['請求書・領収書の住所', esc(invoiceAddress || '記載なし（請求書・領収書に住所は入りません）')],
+        ['フリガナ', esc(kana)],
+        ['メールアドレス', esc(email)],
+        ['電話番号', esc(phone)],
+        ['お住まいの都道府県', esc(pref)],
+        ['ご希望のお支払い方法', esc(payment)],
+        ['備考・連絡事項', esc(note || '—')],
+      ]);
+      $('submitErr').classList.add('hidden');
+      // 少しだけ「確認中」の表示をはさんでから確認画面へ（押したことが伝わるように）
+      $('toConfirmBtn').disabled = true;
+      $('loading').classList.remove('hidden');
+      setTimeout(() => {
+        $('loading').classList.add('hidden');
+        $('toConfirmBtn').disabled = false;
+        setPage(2);
+      }, 900);
+    });
+
+    $('backBtn').addEventListener('click', () => { if (!isSubmitting) setPage(1); });
+
+    /* ========== 確認 → 送信 ========== */
+    function setSubmitting(on) {
+      isSubmitting = on;
+      $('submitBtn').disabled = on;
+      $('submitBtn').textContent = on ? '送信中...' : '申し込む';
+      $('backBtn').disabled = on;
+    }
+
+    $('submitBtn').addEventListener('click', () => {
+      if (!pendingPayload || isSubmitting) return;
+      $('submitErr').classList.add('hidden');
+      setSubmitting(true);
+      const payload = Object.assign({}, pendingPayload);
+      delete payload._view;
+
+      if (IS_PREVIEW) {
+        const v = pendingPayload._view;
+        setTimeout(() => {
+          setSubmitting(false);
+          showThanks({
+            ok: true, nos: v.items.map((_, i) => `SC-PREVIEW-${i + 1}`), items: v.items, addressee: v.addressee,
+            invoiceAddress: v.invoiceAddress, nameWithSama: `${pendingPayload.name} 様`, email: pendingPayload.email,
+            payment: pendingPayload.paymentMethod, totalExTax: v.totalEx, totalIncTax: v.totalInc, mailSent: true,
+          });
+          setPage(3);
+        }, 300);
+        return;
+      }
+
+      // 失敗しても同じ送信トークンで押し直すので、二重登録にならない
+      google.script.run
+        .withSuccessHandler(res => { setSubmitting(false); showThanks(res); setPage(3); })
+        .withFailureHandler(err => {
+          setSubmitting(false);
+          const msg = String(err && err.message ? err.message : err || '').replace(/^(Error|Exception):\s*/, '');
+          $('submitErr').textContent = /[ぁ-んァ-ヶ一-龠]/.test(msg)
+            ? msg : '送信に失敗しました。通信環境をご確認のうえ、もう一度「申し込む」を押してください。';
+          $('submitErr').classList.remove('hidden');
+        })
+        .submitApplication(payload);
+    });
+
+    /* ========== 完了 ========== */
+    function showThanks(res) {
+      const a = $('thanksAlert');
+      if (res.mailSent === false) {
+        a.className = 'alert alert-warn';
+        a.textContent = 'お申込みは受け付けましたが、確認メールの送信に失敗しました。担当者より改めてご連絡いたします。';
+      } else {
+        a.className = 'alert alert-ok';
+        a.textContent = `ご登録のメールアドレス（${res.email}）宛に、受付内容をお送りしました。`;
+      }
+      $('thanksLead').textContent = `${res.nameWithSama}、お申込みありがとうございます。お問い合わせの際は受付番号をお伝えください。`;
+      fillTable($('thanksTable'), [
+        ['受付番号', esc((res.nos || []).join('、'))],
+        ['お申込み内容', (res.items || []).map(itemHtml).join('')],
+        ['ご請求予定額', `<span class="nowrap">${yen(res.totalExTax)}（税抜）</span> ／ <span class="nowrap">${yen(res.totalIncTax)}（税込）</span>` + campTotal(res.items || [])],
+        ['請求書・領収書の宛名', esc(res.addressee)],
+        ['請求書・領収書の住所', esc(res.invoiceAddress || '記載なし')],
+        ['ご希望のお支払い方法', esc(res.payment)],
+      ]);
+    }
+
+    $('restartBtn').addEventListener('click', () => {
+      resetState();
+      pendingPayload = null;
+      ['companyName', 'nameSei', 'nameMei', 'kanaSei', 'kanaMei', 'email', 'phone', 'postalCode', 'streetAddress', 'note'].forEach(id => { $(id).value = ''; });
+      $('prefecture').value = '';
+      $('paymentMethod').value = '';
+      clearAllErr();
+      renderCourseList();
+      renderPanels();
+      setPage(1);
+    });
+
+    renderCourseList();
+    renderPanels();
+  </script>
+</body>
+</html>
