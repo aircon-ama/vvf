@@ -51,7 +51,7 @@ function reconcileAll_() {
   const q = `(${F.status} in (${sts}) and ${F.end} >= "${from}") or (${F.status} in (${sts}) and ${F.no} = "") order by $id asc`;
   const recs = kGetRecords_(APP.APP_APPLICATIONS, q,
     ['$id', F.no, F.status, F.mailSent, F.courseType, F.newEventKey, F.reduceCount, F.actionConfirm, F.start, F.end, F.stripeInvoiceId, F.dueDate, F.error,
-      F.application, F.token]);
+      F.application, F.token, F.mailLog]);
   const invoiceStatus = invoiceStatusCache_();
   for (const r of recs) {
     if (Date.now() - started > 270000) { console.log('時間切れのため、残りは次回に処理します'); return; }
@@ -99,7 +99,10 @@ function needsWork_(r, invoiceStatus) {
   if (val_(r, F.error)) return true;  // エラー表示中 → やり直して、直っていればエラー欄を消す
   if (val_(r, F.newEventKey)) return true;
   if (wantsReduce_(r) && [ST.APPLIED, ST.WAIT, ST.PAID].indexOf(st) !== -1) return true;
-  if (st === ST.APPLIED) return !has(MAIL.APPLIED) || (autoInvoiceOn_() && isWebApplication_(r) && !val_(r, F.stripeInvoiceId));
+  if (st === ST.APPLIED) {
+    if (!has(MAIL.APPLIED) || val_(r, F.stripeInvoiceId)) return true;   // 請求書があるのに申込受付のまま＝「請求書を送る」が途中で失敗 → 入金待ちに進める
+    return autoInvoiceOn_() && isWebApplication_(r) && String(val_(r, F.mailLog)).indexOf(AUTO_INVOICE_HOLD_MARK_) === -1;
+  }
   if (st === ST.REISSUE) return true;
   if (st === ST.PAID) {
     if (!has(MAIL.PAID)) return true;
@@ -167,6 +170,8 @@ function completeManualRecord_(rec) {
     [F.listPrice]: val_(rec, F.listPrice) || course.listPrice,
     [F.discount]: val_(rec, F.discount) !== '' ? val_(rec, F.discount) : discountPerPerson_(ev.courseKey, todayYmd_()) * people,
     [F.mailLog]: appendLog_(rec, `手入力の申込を受付（${no}。会場・日程・金額を自動で入力）`),
+    // kintone の「再利用」でホームページの申込を写して作った場合も、手入力として扱う（請求書を自動で送らない）
+    [F.token]: '',
   };
   if (!val_(rec, F.addressee)) update[F.addressee] = buildAddressee_(val_(rec, F.company), val_(rec, F.name));
   kUpdateRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'), toKintone_(update));
@@ -216,7 +221,16 @@ function onApplied_(rec) {
     sendAndMark_(group, MAIL.APPLIED, mailApplied_(buildCtx_(group)));
     rec = kGetRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'));
   }
-  if (canAutoInvoice_(rec)) autoInvoice_(rec);
+  if (val_(rec, F.stripeInvoiceId)) {
+    // 請求書は作ったのに、ステータスを進める途中で止まった（複数講習の申込の2件目など）→ 入金待ちに進める
+    runActionIfStill_(val_(rec, '$id'), ACTION.INVOICE, ST.APPLIED);
+    return;
+  }
+  if (canAutoInvoice_(rec)) {
+    const hold = autoInvoiceHold_(rec);
+    if (!hold) autoInvoice_(rec);
+    else if (hold.notify) holdAutoInvoice_(rec, hold.reason);
+  }
 }
 
 /* ===================== 請求書の自動送信 ===================== */
@@ -224,10 +238,12 @@ function onApplied_(rec) {
 /** 請求書の自動送信がオンか（Config の AUTO_INVOICE。スクリプトプロパティ AUTO_INVOICE＝off で止まる） */
 function autoInvoiceOn_() {
   const p = String(prop_('AUTO_INVOICE') || '').trim().toLowerCase();
-  if (p === 'off' || p === 'false' || p === '0') return false;
-  if (p === 'on' || p === 'true' || p === '1') return true;
-  return APP.AUTO_INVOICE === true;
+  if (!p) return APP.AUTO_INVOICE === true;
+  return p === 'on' || p === 'true' || p === '1';   // それ以外（「オフ」「停止」など想定外の値）は、安全のため止める
 }
+
+/** 自動送信を保留した申込の印（作業ログに残す。見回りで同じ申込を何度も読まないため） */
+const AUTO_INVOICE_HOLD_MARK_ = '【請求書の自動送信を保留】';
 
 /** ホームページのフォームからの申込か（電話などで kintone に手入力した申込は対象外＝人が「請求書を送る」を押す） */
 function isWebApplication_(rec) {
@@ -239,6 +255,39 @@ function canAutoInvoice_(rec) {
   return autoInvoiceOn_() && isWebApplication_(rec)
     && val_(rec, F.status) === ST.APPLIED && hasMail_(rec, MAIL.APPLIED)
     && !val_(rec, F.stripeInvoiceId) && !val_(rec, F.newEventKey) && !wantsReduce_(rec);
+}
+
+/**
+ * 自動で送る前の確認。送ってよければ null
+ *   { notify:false } … 同じ申込に日程変更・人数変更・キャンセルの操作中やエラーがある → 何もせず、片付いた後の見回りで送る
+ *   { notify:true }  … 講習日が今日以前・開催回が中止 → 送らずに担当者へ1回だけ知らせる（人が判断）
+ */
+function autoInvoiceHold_(rec) {
+  const group = loadGroup_(rec).filter(r =>
+    [ST.APPLIED, ST.WAIT].indexOf(val_(r, F.status)) !== -1 && !val_(r, F.stripeInvoiceId));
+  const busy = group.some(r => val_(r, F.newEventKey) || wantsReduce_(r) || val_(r, F.error)
+    || (val_(r, F.actionConfirm) || []).indexOf(ACTION_CONFIRM) !== -1);
+  if (busy) return { notify: false };
+  const today = todayYmd_();
+  const started = group.filter(r => !val_(r, F.start) || val_(r, F.start) <= today);
+  if (started.length) {
+    return { notify: true, reason: `講習日が今日以前です（${started.map(r => `${val_(r, F.no)}：${val_(r, F.start) || '日程なし'}`).join('、')}）` };
+  }
+  const evs = eventsFor_(group);
+  const stopped = group.filter(r => { const ev = evs[val_(r, F.eventKey)]; return ev && ev.accept === '中止'; });
+  if (stopped.length) return { notify: true, reason: `開催回が中止になっています（${stopped.map(r => val_(r, F.no)).join('、')}）` };
+  return null;
+}
+
+/** 自動送信を保留して、担当者に1回だけ知らせる（作業ログの印で1回にする） */
+function holdAutoInvoice_(rec, reason) {
+  if (String(val_(rec, F.mailLog)).indexOf(AUTO_INVOICE_HOLD_MARK_) !== -1) return;
+  const nos = loadGroup_(rec).map(r => val_(r, F.no)).join('・');
+  notifyAdmin_(`請求書を自動で送りませんでした：${nos}`,
+    `${reason}。\nホームページからの申込ですが、請求書は自動では送っていません。\n` +
+    'お客様に確認のうえ、日程変更・キャンセル、または「請求書を送る」で対応してください（この申込は、日程を変更しても自動では送りません）。\n' +
+    recordUrl_(APP.APP_APPLICATIONS, val_(rec, '$id')));
+  kUpdateRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'), toKintone_({ [F.mailLog]: appendLog_(rec, `${AUTO_INVOICE_HOLD_MARK_}${reason}`) }));
 }
 
 /**

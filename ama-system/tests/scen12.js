@@ -17,8 +17,8 @@ check('A 見回り後は2件とも入金待ち',V(R(a1),'ステータス')==='�
 check('A 2件で同じ請求書1枚',V(R(a1),'stripe_invoice_id')&&V(R(a1),'stripe_invoice_id')===V(R(a2),'stripe_invoice_id')&&invoicesFor([a1,a2]).length===1);
 check('A 請求書の金額が2講習分',invoicesFor([a1,a2])[0]&&invoicesFor([a1,a2])[0].items.length===2);
 check('A 請求書メールは1通',mailsTo('auto1@example.com',/請求書/).length===1,String(mailsTo('auto1@example.com',/請求書/).length));
-check('A 申込受付メールは「10分ほどで請求書」の文言',mailsTo('auto1@example.com',/受け付け/).some(m=>m.b.indexOf('このあと10分ほどで')!==-1&&m.b.indexOf('担当者が内容を確認')===-1));
-check('A 申込受付メールは1通のまま',mailsTo('auto1@example.com',/受け付け/).length===1);
+check('A 申込受付メールは「10分ほどで請求書」の文言',mailsTo('auto1@example.com',/受付完了/).some(m=>m.b.indexOf('このあと10分ほどで')!==-1&&m.b.indexOf('担当者が内容を確認')===-1));
+check('A 申込受付メールは1通のまま',mailsTo('auto1@example.com',/受付完了/).length===1);
 check('A 送信済みに請求書送付',(R(a1).mail_sent.value||[]).includes('請求書送付')&&(R(a2).mail_sent.value||[]).includes('請求書送付'));
 check('A エラーなし',!V(R(a1),'process_error')&&!V(R(a2),'process_error'));
 tick();tick();
@@ -33,7 +33,7 @@ check('B 手入力は管理番号だけ付いて申込受付のまま',!!V(R(b),
 tick();tick();
 const adminB=mails.filter(m=>/手入力の申込/.test(m.s)).length-nAdminB;
 check('B 担当者への通知は1回だけ',adminB===1,String(adminB));
-check('B 手入力の申込受付メールは「担当者が確認」の文言',mailsTo('tel@example.com',/受け付け/).some(m=>m.b.indexOf('担当者が内容を確認')!==-1),String(mailsTo('tel@example.com',/受け付け/).length)+'通');
+check('B 手入力の申込受付メールは「担当者が確認」の文言',mailsTo('tel@example.com',/受付完了/).some(m=>m.b.indexOf('担当者が内容を確認')!==-1),String(mailsTo('tel@example.com',/受付完了/).length)+'通');
 check('B 請求書メールは送らない',mailsTo('tel@example.com',/請求書/).length===0);
 // 人が「請求書を送る」を押せば、これまでどおり送れる
 kcall('PUT','record/status',{app:155,id:String(b),action:'請求書を送る'});drainWebhooks();
@@ -44,7 +44,7 @@ props.AUTO_INVOICE='off';
 ctx.submitApplication(base('tok-auto0003','auto3@example.com',[{course:'家庭用洗浄講習',eventLabel:L(2),headcount:1}]));
 const c=lastId();
 tick();tick();
-check('C オフのときの申込受付メールは「担当者が確認」の文言',mailsTo('auto3@example.com',/受け付け/).some(m=>m.b.indexOf('担当者が内容を確認')!==-1));
+check('C オフのときの申込受付メールは「担当者が確認」の文言',mailsTo('auto3@example.com',/受付完了/).some(m=>m.b.indexOf('担当者が内容を確認')!==-1));
 check('C オフのときは申込受付のまま',V(R(c),'ステータス')==='申込受付'&&!V(R(c),'stripe_invoice_id'));
 props.AUTO_INVOICE='on';
 tick();

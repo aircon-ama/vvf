@@ -355,7 +355,7 @@
                   <option value="クレジットカード">クレジットカード</option>
                 </select>
                 <div id="err-payment" class="err hidden"></div>
-                <div class="note">担当者が確認後、メールでお送りする請求書のページからお支払いいただけます。</div>
+                <div class="note" id="paymentNote">担当者が確認後、メールでお送りする請求書のページからお支払いいただけます。</div>
               </div>
 
               <div class="field" id="row-note">
@@ -384,6 +384,7 @@
             <div class="card-body">
               <div id="confirmAlumniWarn" class="warn-box hidden">※当日までに受講が完了していない区分を選択されていると受講できませんので注意してください。</div>
               <table class="tbl" id="confirmTable"></table>
+              <div id="confirmAddrNote" class="warn-box hidden">※この宛名・住所で請求書と領収書を作成します。お申込みの後すぐに、請求書がメールで自動的に送られますので、よくご確認ください。</div>
               <div class="agree-box" id="agreeBox">
                 <div class="agree-rules" id="agreeRules"></div>
                 <div class="agree-pay" id="agreePay"></div>
@@ -477,6 +478,7 @@
         corpMinHeadcount: 4,
         senderAddress: 'airconmartacademy@gmail.com',
         payDays: 7,
+        autoInvoice: true,
         contactTel: '0120-711-997',
         contactMail: 'a_m_academy@nissho-sk.co.jp',
         schedules,
@@ -586,6 +588,9 @@
       return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(LINE_TITLE[line])}（法人プラン）のお問い合わせ</a>` : '';
     }
     $('corpLinks').innerHTML = LINES.map(corpLinkHtml).filter(Boolean).join('');
+
+    // 請求書を自動で送る設定なら、入力画面の案内も合わせる
+    if (DATA.autoInvoice) $('paymentNote').textContent = 'お申込みの後、請求書をメールでお送りします。請求書のページからお支払いいただけます。';
 
     /* ========== トップ画像 ========== */
     if (PHOTOS.hero && PHOTOS.hero[0]) {
@@ -982,6 +987,7 @@
         return `<div>${esc(r.title)}：${r.links.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('')}</div>`;
       }).join('');
       $('agreePay').textContent = `お支払い期限は、請求書の発行から${DATA.payDays || 7}日間（講習の前日まで）です。`;
+      $('confirmAddrNote').classList.toggle('hidden', !DATA.autoInvoice);
       $('agreeTerms').checked = false;
       $('agreeBox').classList.remove('is-invalid');
       syncSubmitBtn();
@@ -1033,6 +1039,9 @@
         showLoading('お申込みを送信しています…', '10〜20秒ほどかかる場合があります。画面を閉じたり、戻るボタンを押したりせずにお待ちください。');
         loadingTimer = setTimeout(() => {
           $('loadingSub').textContent = 'ただいま処理中です。もうしばらくお待ちください。（画面は閉じないでください）';
+          loadingTimer = setTimeout(() => {
+            $('loadingSub').textContent = '混み合っているため、時間がかかっています。受付メールが届いていれば、お申込みは完了しています。';
+          }, 25000);
         }, 15000);
         window.addEventListener('beforeunload', warnLeave);
       } else {
@@ -1083,19 +1092,25 @@
     /* ========== 完了 ========== */
     function showThanks(res) {
       const a = $('thanksAlert');
+      // 請求書を自動で送るかは、受け付けた時点の設定（サーバーの返事）で決める。古いサーバーなら画面を開いた時点の設定
+      const auto = res.autoInvoice !== undefined ? !!res.autoInvoice : !!DATA.autoInvoice;
       if (res.mailSent === false) {
         a.className = 'alert alert-warn';
-        a.textContent = 'お申込みは受け付けましたが、確認メールの送信に失敗しました。担当者より改めてご連絡いたします。';
+        a.textContent = auto
+          ? 'お申込みは受け付けましたが、受付メールの送信が遅れています。10分ほどで受付メールと請求書をお送りします。届かない場合はお電話ください。'
+          : 'お申込みは受け付けましたが、確認メールの送信に失敗しました。担当者より改めてご連絡いたします。';
       } else {
         a.className = 'alert alert-ok';
-        a.textContent = `ご登録のメールアドレス（${res.email}）宛に、受付内容をお送りしました。`;
+        a.textContent = `ご登録のメールアドレス（${res.email}）宛に、受付内容をお送りしました。` +
+          (auto ? 'このあと10分ほどで、請求書を別のメールでお送りします。' : '');
       }
       // 送信元が Gmail のため、迷惑メールフォルダに入ることがある
       const mn = $('mailNotice');
       mn.classList.toggle('hidden', res.mailSent === false);
       mn.textContent = `メールは「${DATA.senderAddress || ''}」からお送りしています。15分以内に届かない場合は、迷惑メールフォルダなどに振り分けられていないかご確認ください。`;
-      if (DATA.autoInvoice) $('flowInvoice').textContent = 'このあと10分ほどで、請求書をメールでお送りします。';
-      $('flowPay').textContent = `請求書のページから、お支払い期限（請求書の発行から${DATA.payDays || 7}日間・講習の前日まで）までにお支払いください（クレジットカード・銀行振込）。`;
+      $('flowInvoice').textContent = auto ? 'このあと10分ほどで、請求書をメールでお送りします。宛名・住所に誤りがあれば、お支払いの前にご連絡ください。'
+        : '担当者が内容を確認のうえ、請求書をメールでお送りします。';
+      $('flowPay').textContent = `請求書のページからお支払いください（クレジットカード・銀行振込）。お支払い期限は、請求書の発行から${DATA.payDays || 7}日間（講習の前日まで）です。`;
       $('thanksLead').textContent = `${res.nameWithSama}、お申込みありがとうございます。お問い合わせの際は受付番号をお伝えください。`;
       fillTable($('thanksTable'), [
         ['受付番号', esc((res.nos || []).join('、'))],

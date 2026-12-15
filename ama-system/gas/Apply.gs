@@ -196,7 +196,9 @@ function adminNewApplicationBody_(app, created) {
     (it.alumniPlan ? `／参加区分：${it.alumniPlan}` : ''));
   const address = app.invoiceAddress || app.pref;
   const lines = [
-    '受講のお申し込みがありました。内容をご確認の上、請求書の発行をお願いします。',
+    autoInvoiceOn_()
+      ? '受講のお申し込みがありました。この申込は、10分以内に請求書が自動でお客様に送られます。'
+      : '受講のお申し込みがありました。内容をご確認の上、請求書の発行をお願いします。',
     '',
     `■ お名前：${app.name}`,
     `■ フリガナ：${app.kana}`,
@@ -217,7 +219,10 @@ function adminNewApplicationBody_(app, created) {
     '',
     created.map(r => `${val_(r, F.no)}　${val_(r, F.eventKey)}　${val_(r, F.people)}名\n${recordUrl_(APP.APP_APPLICATIONS, val_(r, '$id'))}`).join('\n\n'),
     '',
-    '内容を確認して、問題なければ「請求書を送る」を押してください。',
+    autoInvoiceOn_()
+      ? '「請求書を送る」は押さないでください（自動で送ります）。\n' +
+        '送る前に止めたい場合は、10分以内にこの申込の「実行確認」にチェックを入れて保存してください（チェックがある間は自動で送りません）。'
+      : '内容を確認して、問題なければ「請求書を送る」を押してください。',
   ];
   return lines.join('\n');
 }
@@ -270,6 +275,7 @@ function responseFrom_(app, recs, mailSent) {
     totalExTax: items.reduce((s, i) => s + i.exTax, 0),
     totalIncTax: items.reduce((s, i) => s + i.incTax, 0),
     mailSent,
+    autoInvoice: autoInvoiceOn_(),   // 完了画面の「このあと10分ほどで請求書」は、受け付けた時点の設定で出す
   };
 }
 

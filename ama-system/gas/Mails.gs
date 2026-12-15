@@ -105,7 +105,7 @@ function contactLine_() {
 /** 申込受付（フォーム送信直後） */
 function mailApplied_(ctx) {
   return {
-    subject: `【エアコンマートアカデミー】お申込みを受け付けました（${ctx.nos.join('・')}）`,
+    subject: `【受付完了】お申込みありがとうございます｜エアコンマートアカデミー（${ctx.nos.join('・')}）`,
     body: greeting_(ctx) +
       'この度は、エアコンマートアカデミーにお申込みいただき、誠にありがとうございます。\n' +
       '以下の内容で**お申込みを受け付けました。**\n' +
@@ -123,7 +123,8 @@ function mailApplied_(ctx) {
       '2. 請求書のページから、**期限までにお支払いください。**\n' +
       '3. ご入金を確認しましたら、領収書と当日のご案内をお送りします。\n\n' +
       (ctx.autoInvoice
-        ? '__宛名・住所などに誤りがある場合は、このメールへご返信ください。正しい内容で請求書を作り直してお送りします。__\n\n'
+        ? '__宛名・住所などに誤りがある場合は、お支払いの前にこのメールへご返信ください。正しい内容で請求書を作り直してお送りします。__\n' +
+          '（お支払いの後は、請求書・領収書の宛名を変更できない場合がございます）\n\n'
         : '__宛名・住所などに誤りがある場合は、請求書の発行前にこのメールへご返信ください。__\n\n') +
       contactLine_() + '\n' + signature_(),
   };
@@ -151,7 +152,7 @@ function mailInvoice_(ctx) {
   const methods = ctx.konbini ? 'クレジットカード・銀行振込・コンビニ払い' : 'クレジットカード・銀行振込';
   const intro = REISSUE_INTRO_[ctx.reissueReason] || '';
   return {
-    subject: `【エアコンマートアカデミー】${intro ? '【再発行】' : ''}ご請求書のお知らせ（${ctx.nos.join('・')}）`,
+    subject: `${intro ? '【請求書・再発行】' : '【請求書】'}お支払いのお願い｜エアコンマートアカデミー（${ctx.nos.join('・')}）`,
     body: greeting_(ctx) +
       intro +
       (intro ? '' : 'お申込みいただいた講習の**ご請求書**をお送りします。\n') +
@@ -165,6 +166,9 @@ function mailInvoice_(ctx) {
       `${heading_('お支払い方法')}\n${methods}\n` +
       '　※銀行振込の振込先は、お支払いページに表示される**お客様専用の口座**です。振込手数料はご負担ください。\n\n' +
       `${heading_('お申込み内容')}\n${itemsBlock_(ctx, true)}\n\n` +
+      `${heading_('請求書・領収書の宛名')}\n${plain_(ctx.addressee)}\n` +
+      `${heading_('請求書・領収書の住所')}\n${ctx.invoiceAddress ? plain_(ctx.invoiceAddress) : '記載なし'}\n` +
+      '__宛名・住所に誤りがある場合は、お支払いの前にこのメールへご返信ください。正しい内容で作り直してお送りします。__\n\n' +
       'ご入金を確認しましたら、領収書と当日のご案内をメールでお送りします。\n\n' +
       contactLine_() + '\n' + signature_(),
   };
@@ -173,7 +177,7 @@ function mailInvoice_(ctx) {
 /** 入金確認（Stripeで支払い完了／宮良さんの手動確認） */
 function mailPaid_(ctx) {
   return {
-    subject: `【エアコンマートアカデミー】ご入金ありがとうございます（${ctx.nos.join('・')}）`,
+    subject: `【入金確認】ご入金ありがとうございます｜エアコンマートアカデミー（${ctx.nos.join('・')}）`,
     body: greeting_(ctx) +
       '**ご入金を確認いたしました。**誠にありがとうございます。\n' +
       '当日のご案内と、受講前アンケートをお送りします。\n\n' +
@@ -190,7 +194,7 @@ function mailPaid_(ctx) {
 /** 講習1週間前 */
 function mailWeekBefore_(ctx) {
   return {
-    subject: `【エアコンマートアカデミー】講習1週間前のご案内（${ctx.items[0].dateLabel}）`,
+    subject: `【1週間前】講習のご案内（${ctx.items[0].dateLabel}）｜エアコンマートアカデミー`,
     body: greeting_(ctx) +
       `==**受講日（${ctx.items[0].dateLabel}）まで1週間となりました。**==\n` +
       '当日のご案内をあらためてお送りします。\n\n' +
@@ -210,7 +214,7 @@ function mailScheduleChanged_(ctx) {
       `お支払い期限：==**${ctx.dueLabel}**==\n__以前お送りした請求書は無効となりました。__\n\n`
     : '';
   return {
-    subject: `【エアコンマートアカデミー】日程変更完了のご案内（${ctx.nos.join('・')}）`,
+    subject: `【日程変更】日程の変更が完了しました｜エアコンマートアカデミー（${ctx.nos.join('・')}）`,
     body: greeting_(ctx) +
       'ご依頼いただいた**受講日程の変更が完了しました。**\n' +
       '新しい日程での当日のご案内をお送りします。\n\n' +
@@ -230,7 +234,7 @@ function mailScheduleChanged_(ctx) {
 function mailThanks_(ctx) {
   const onlyPracticePack = ctx.items.every(it => COURSES[it.courseKey] && COURSES[it.courseKey].needsPlan);
   return {
-    subject: '【エアコンマートアカデミー】ご受講ありがとうございました',
+    subject: '【御礼】ご受講ありがとうございました｜エアコンマートアカデミー',
     body: greeting_(ctx) +
       '本日は**ご受講いただき、誠にありがとうございました。**\n\n' +
       videoBlocks_(ctx.items) +
@@ -267,7 +271,7 @@ function mailHeadcountReduced_(ctx) {
       '__以前お送りした請求書は無効となりました。__\n\n'
     : '';
   return {
-    subject: `【エアコンマートアカデミー】人数変更（一部キャンセル）を承りました（${ctx.nos.join('・')}）`,
+    subject: `【人数変更】人数の変更（一部キャンセル）を承りました｜エアコンマートアカデミー（${ctx.nos.join('・')}）`,
     body: greeting_(ctx) +
       '以下のとおり、**受講人数の変更（一部キャンセル）を承りました。**\n\n' +
       `■ ==**変更した人数**==\n${ctx.reducedLines.join('\n')}\n\n` +
@@ -305,7 +309,7 @@ function mailCancel_(ctx) {
       `${heading_('引き続きご受講いただく講習')}\n${ni.items.map(it => itemBlock_(it, true)).join('\n\n')}\n\n`
     : '';
   return {
-    subject: `【エアコンマートアカデミー】キャンセルを承りました（${ctx.nos.join('・')}）`,
+    subject: `【キャンセル】キャンセルを承りました｜エアコンマートアカデミー（${ctx.nos.join('・')}）`,
     body: greeting_(ctx) +
       '以下のお申込みの**キャンセルを承りました。**\n\n' +
       `${heading_('キャンセルした内容')}\n${itemsBlock_(ctx, false)}\n\n` +

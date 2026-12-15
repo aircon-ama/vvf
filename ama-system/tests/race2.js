@@ -4,4 +4,4 @@ ctx.submitApplication(p);
 kcall('PUT','record/status',{app:155,id:'1',action:'請求書を送る'});
 kcall('PUT','record/status',{app:155,id:'2',action:'請求書を送る'});
 drainWebhooks();
-console.log('race: 請求書メール数', mails.filter(m=>/ご請求書/.test(m.s)).length, '請求書数', Object.keys(stripe.inv).length);
+console.log('race: 請求書メール数', mails.filter(m=>/【請求書/.test(m.s)).length, '請求書数', Object.keys(stripe.inv).length);
