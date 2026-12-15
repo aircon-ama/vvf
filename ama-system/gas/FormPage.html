@@ -214,6 +214,19 @@
     .item-sub { display: block; font-size: 12px; font-weight: 400; color: var(--sub); }
     .flow { margin: 0; padding-left: 18px; font-size: 13px; }
     .flow li { margin-bottom: 4px; }
+    .corp-note { margin-top: 8px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.7; background: #fff8e1; border: 1px solid #ffe08a; color: var(--ink); }
+    .corp-note a { font-weight: 700; }
+    .corp-links { font-size: 13px; margin-top: 6px; }
+    .corp-links a { font-weight: 700; margin-right: 12px; white-space: nowrap; }
+    .agree-box { margin: 16px 0 4px; padding: 14px; border-radius: 12px; border: 2px solid var(--line, #d6dbe3); background: #f8fafc; }
+    .agree-box.is-invalid { border-color: var(--danger); background: var(--danger-bg); }
+    .agree-rules { font-size: 14px; line-height: 1.9; margin-bottom: 8px; }
+    .agree-rules a { font-weight: 700; margin-right: 10px; white-space: nowrap; }
+    .agree-pay { font-size: 13px; color: var(--ink); margin-bottom: 10px; }
+    .agree-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .agree-check input { width: 22px; height: 22px; flex: 0 0 auto; }
+    .hp-field { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+    .mail-notice { font-size: 13px; line-height: 1.7; margin: -6px 0 14px; padding: 10px 12px; border-radius: 10px; background: #fff8e1; border: 1px solid #ffe08a; }
     .warn-box { padding: 10px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger-line); margin-bottom: 12px; }
     .foot { text-align: center; font-size: 11px; color: var(--muted); margin-top: 24px; }
 
@@ -264,6 +277,7 @@
               <h2>コースを選ぶ（複数選択可）</h2>
               <p><span class="mark-key">4名以上の法人および団体</span>でお申込みの場合は、代表・窓口のご担当者様単位で承ります。</p>
               <p class="note-small">※3名以内でのお申込みについては、一般講習でのお申込みになります。</p>
+              <p class="corp-links" id="corpLinks"></p>
             </div>
             <div class="choice-list" id="courseList"></div>
             <div id="err-courses" class="err hidden" style="padding: 0 16px 12px;"></div>
@@ -349,6 +363,8 @@
                 <div class="note">申込者様以外が受講される場合や、複数名でお申込みの場合は、上記のように受講者様のお名前・フリガナをご記入ください。</div>
               </div>
 
+              <div class="hp-field" aria-hidden="true"><label>ウェブサイト（入力しないでください）<input type="text" id="website" tabindex="-1" autocomplete="off" /></label></div>
+
               <div id="formErr" class="alert alert-err hidden"></div>
               <div class="actions">
                 <button type="button" class="btn btn-primary" id="toConfirmBtn">入力内容を確認する</button>
@@ -367,6 +383,11 @@
             <div class="card-body">
               <div id="confirmAlumniWarn" class="warn-box hidden">※当日までに受講が完了していない区分を選択されていると受講できませんので注意してください。</div>
               <table class="tbl" id="confirmTable"></table>
+              <div class="agree-box" id="agreeBox">
+                <div class="agree-rules" id="agreeRules"></div>
+                <div class="agree-pay" id="agreePay"></div>
+                <label class="agree-check"><input type="checkbox" id="agreeTerms" /><span>上記の規約（キャンセル規定を含む）を確認し、同意します</span><span class="badge badge-req">必須</span></label>
+              </div>
               <div id="submitErr" class="alert alert-err hidden"></div>
               <div class="actions">
                 <button type="button" class="btn btn-sub" id="backBtn">戻る</button>
@@ -382,12 +403,13 @@
             <div class="card-head"><h2>お申込みを受け付けました</h2></div>
             <div class="card-body">
               <div id="thanksAlert" class="alert alert-ok"></div>
+              <div id="mailNotice" class="mail-notice hidden"></div>
               <p id="thanksLead" class="lead"></p>
               <table class="tbl" id="thanksTable"></table>
               <h2 style="font-size: 15px; margin: 18px 0 8px;">このあとの流れ</h2>
               <ol class="flow">
                 <li>担当者が内容を確認のうえ、請求書をメールでお送りします。</li>
-                <li>請求書のページから、期限までにお支払いください（クレジットカード・銀行振込）。</li>
+                <li id="flowPay">請求書のページから、期限までにお支払いください（クレジットカード・銀行振込）。</li>
                 <li>ご入金を確認しましたら、領収書と当日のご案内、受講前アンケートをお送りします。</li>
                 <li>講習の1週間前にも、あらためてご案内をお送りします。</li>
               </ol>
@@ -439,12 +461,21 @@
         ],
         venues: [{ key: '大阪校', label: '大阪松原校' }, { key: '埼玉校', label: 'さいたま大宮校' }],
         alumniPlans: [
-          { code: 'A', label: 'A枠（取付）', note: '取付講習を修了（予定含む）' },
-          { code: 'B', label: 'B枠（家庭用）', note: '家庭用洗浄講習を修了（予定含む）' },
-          { code: 'C', label: 'C枠（業務用）', note: '業務用洗浄講習を修了（予定含む）' },
+          { code: 'A', label: 'A枠（取付）', note: '取付講習を修了（予定含む）', line: 'install' },
+          { code: 'B', label: 'B枠（家庭用）', note: '家庭用洗浄講習を修了（予定含む）', line: 'cleaning' },
+          { code: 'C', label: 'C枠（業務用）', note: '業務用洗浄講習を修了（予定含む）', line: 'cleaning' },
         ],
         maxHeadcount: 10,
         rulesUrl: 'https://aircon-ama.com/rules',
+        rules: {
+          install: { title: '取付講習', links: [{ label: '利用規約', url: 'https://aircon-ama.com/rules' }, { label: '特定商取引法に基づく表記', url: 'https://aircon-ama.com/trade' }] },
+          cleaning: { title: '洗浄講習', links: [{ label: '利用規約', url: 'https://cleaning.aircon-ama.com/agreement/' }] },
+        },
+        courseLine: { '取付講習': 'install', '家庭用洗浄講習': 'cleaning', '業務用洗浄講習': 'cleaning', 'プラス1日練習パック': null },
+        corpContactUrl: { install: 'https://aircon-ama.com/contact', cleaning: 'https://cleaning.aircon-ama.com/contact/' },
+        corpMinHeadcount: 4,
+        senderAddress: 'airconmartacademy@gmail.com',
+        payDays: 7,
         contactTel: '0120-711-997',
         contactMail: 'a_m_academy@nissho-sk.co.jp',
         schedules,
@@ -537,6 +568,23 @@
       if (plan && slot.byPlan) return Number(slot.byPlan[plan.code]) || 0;
       return Number(slot.remaining) || 0;
     }
+
+    /* ========== 講習の系統（取付／洗浄）・規約・法人のお問い合わせ ========== */
+    const LINES = ['install', 'cleaning'];
+    const LINE_TITLE = { install: '取付講習', cleaning: '洗浄講習' };
+    const CORP_MIN = DATA.corpMinHeadcount || 4;
+    /** コース（と練習パックの参加区分）→ 'install' / 'cleaning'。決まらなければ null */
+    function lineOf(c, alumniPlan) {
+      const l = (DATA.courseLine || {})[c];
+      if (l) return l;
+      const p = (DATA.alumniPlans || []).find(x => x.label === alumniPlan);
+      return p && p.line ? p.line : null;
+    }
+    function corpLinkHtml(line) {
+      const url = (DATA.corpContactUrl || {})[line];
+      return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(LINE_TITLE[line])}（法人プラン）のお問い合わせ</a>` : '';
+    }
+    $('corpLinks').innerHTML = LINES.map(corpLinkHtml).filter(Boolean).join('');
 
     /* ========== トップ画像 ========== */
     if (PHOTOS.hero && PHOTOS.hero[0]) {
@@ -654,6 +702,7 @@
               <div class="label-line"><label class="label-text" for="cnt_${k}">申込人数</label><span class="badge badge-req">必須</span></div>
               <select id="cnt_${k}" data-course="${esc(c)}" data-role="cnt"></select>
               <div id="cntNote_${k}" class="note"></div>
+              <div id="corpNote_${k}" class="corp-note hidden"></div>
             </div>
           </section>`;
       }).join('');
@@ -700,6 +749,22 @@
         : left <= 0 ? 'この区分は満席です。別の日程をお選びください。'
         : left <= SEAT_SHOW ? `残席わずか（あと${left}名）です。お早めにお申込みください。`
         : 'お申込み可能です。';
+      updateCorpNote(c);
+    }
+
+    /** 4名以上を選んだら、法人プランのお問い合わせを案内する（このフォームからの申込もそのまま可能） */
+    function updateCorpNote(c) {
+      const k = keyIdx(c);
+      const el = $('corpNote_' + k);
+      if (!el) return;
+      const st = state[c];
+      const show = st.headcount >= CORP_MIN;
+      el.classList.toggle('hidden', !show);
+      if (!show) return;
+      const line = lineOf(c, st.alumniPlan);
+      const links = (line ? [line] : LINES).map(corpLinkHtml).filter(Boolean).join('<br>');
+      el.innerHTML = `<strong>${CORP_MIN}名以上の法人・団体のお客様</strong>は、法人プランもございます（平日開催）。<br>${links}<br>` +
+        '<span class="note-small">このまま一般講習としてお申込みいただくこともできます。</span>';
     }
 
     $('perCourse').addEventListener('click', e => {
@@ -729,6 +794,7 @@
         if (el.value) clearErr(`row-${k}-sched`, `err-${k}-sched`);
       } else if (el.dataset.role === 'cnt') {
         st.headcount = Math.max(1, parseInt(el.value, 10) || 1);
+        updateCorpNote(c);
       } else if (el.dataset.role === 'alumni') {
         st.alumniPlan = el.value;
         populateHeadcount(c);
@@ -890,6 +956,7 @@
         courseItems: items.map(i => ({ course: i.course, eventLabel: i.eventLabel, headcount: i.people, alumniPlan: i.alumniPlan })),
         companyName: company, name, kana, email, phone, prefecture: pref, postalCode: postal, streetAddress: street,
         paymentMethod: payment, note, expectedTotalExTax: totalEx,
+        website: $('website').value,
         _view: { items, addressee, invoiceAddress, totalEx, totalInc },
       };
 
@@ -906,6 +973,17 @@
         ['ご希望のお支払い方法', esc(payment)],
         ['備考・連絡事項', esc(note || '—')],
       ]);
+      // 規約：選んだ講習の系統（取付／洗浄）の規約だけを出す。練習パックは参加区分で決まる
+      const lines = LINES.filter(l => items.some(i => (lineOf(i.course, i.alumniPlan) || l) === l));
+      $('agreeRules').innerHTML = lines.map(l => {
+        const r = (DATA.rules || {})[l];
+        if (!r) return '';
+        return `<div>${esc(r.title)}：${r.links.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('')}</div>`;
+      }).join('');
+      $('agreePay').textContent = `お支払い期限は、請求書の発行から${DATA.payDays || 7}日間（講習の前日まで）です。`;
+      $('agreeTerms').checked = false;
+      $('agreeBox').classList.remove('is-invalid');
+      syncSubmitBtn();
       $('submitErr').classList.add('hidden');
       // 少しだけ「確認中」の表示をはさんでから確認画面へ（押したことが伝わるように）
       $('toConfirmBtn').disabled = true;
@@ -920,18 +998,32 @@
     $('backBtn').addEventListener('click', () => { if (!isSubmitting) setPage(1); });
 
     /* ========== 確認 → 送信 ========== */
+    /** 「申し込む」は、規約に同意（チェック）するまで押せない */
+    function syncSubmitBtn() {
+      $('submitBtn').disabled = isSubmitting || !$('agreeTerms').checked;
+    }
+    $('agreeTerms').addEventListener('change', () => {
+      $('agreeBox').classList.toggle('is-invalid', false);
+      syncSubmitBtn();
+    });
+
     function setSubmitting(on) {
       isSubmitting = on;
-      $('submitBtn').disabled = on;
+      syncSubmitBtn();
       $('submitBtn').textContent = on ? '送信中...' : '申し込む';
       $('backBtn').disabled = on;
     }
 
     $('submitBtn').addEventListener('click', () => {
       if (!pendingPayload || isSubmitting) return;
+      if (!$('agreeTerms').checked) {
+        $('agreeBox').classList.add('is-invalid');
+        $('agreeBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
       $('submitErr').classList.add('hidden');
       setSubmitting(true);
-      const payload = Object.assign({}, pendingPayload);
+      const payload = Object.assign({}, pendingPayload, { agreeTerms: true });
       delete payload._view;
 
       if (IS_PREVIEW) {
@@ -971,6 +1063,11 @@
         a.className = 'alert alert-ok';
         a.textContent = `ご登録のメールアドレス（${res.email}）宛に、受付内容をお送りしました。`;
       }
+      // 送信元が Gmail のため、迷惑メールフォルダに入ることがある
+      const mn = $('mailNotice');
+      mn.classList.toggle('hidden', res.mailSent === false);
+      mn.textContent = `メールは「${DATA.senderAddress || ''}」からお送りしています。15分以内に届かない場合は、迷惑メールフォルダなどに振り分けられていないかご確認ください。`;
+      $('flowPay').textContent = `請求書のページから、お支払い期限（請求書の発行から${DATA.payDays || 7}日間・講習の前日まで）までにお支払いください（クレジットカード・銀行振込）。`;
       $('thanksLead').textContent = `${res.nameWithSama}、お申込みありがとうございます。お問い合わせの際は受付番号をお伝えください。`;
       fillTable($('thanksTable'), [
         ['受付番号', esc((res.nos || []).join('、'))],
@@ -985,7 +1082,8 @@
     $('restartBtn').addEventListener('click', () => {
       resetState();
       pendingPayload = null;
-      ['companyName', 'nameSei', 'nameMei', 'kanaSei', 'kanaMei', 'email', 'phone', 'postalCode', 'streetAddress', 'note'].forEach(id => { $(id).value = ''; });
+      $('agreeTerms').checked = false;
+      ['companyName', 'nameSei', 'nameMei', 'kanaSei', 'kanaMei', 'email', 'phone', 'postalCode', 'streetAddress', 'note', 'website'].forEach(id => { $(id).value = ''; });
       $('prefecture').value = '';
       $('paymentMethod').value = '';
       clearAllErr();

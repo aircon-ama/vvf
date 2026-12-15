@@ -59,5 +59,5 @@ run('everyHour()');
 console.log('  削除前',before,'→ 削除後(新規1件追加)',Object.values(calEvents).filter(e=>!e.deleted).length,'| 削除した回の予定:',!Object.values(calEvents).some(e=>!e.deleted&&e.d.indexOf(V(del,'event_label'))>=0),'| 新しい開催名:',V(kt[154][kt[154].length-1],'event_label'));
 console.log('  カレンダー:',Object.values(calEvents).filter(e=>!e.deleted).map(e=>e.t).join(' / '));
 console.log('\nエラーの残り:',kt[155].filter(r=>V(r,'process_error')).map(r=>V(r,'$id')+':'+V(r,'process_error')).join(' | ')||'なし');
-fs.writeFileSync('/tmp/t2/mails2.json',JSON.stringify(mails,null,1));
+fs.writeFileSync(require('os').tmpdir()+'/mails2.json',JSON.stringify(mails,null,1));
 

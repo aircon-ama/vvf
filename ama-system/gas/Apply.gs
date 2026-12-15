@@ -46,6 +46,12 @@ function buildFormData_() {
     alumniPlans: ALUMNI_PLANS,
     maxHeadcount: APP.MAX_HEADCOUNT,
     rulesUrl: APP.RULES_URL,
+    rules: RULES,
+    courseLine: COURSE_LINE,
+    corpContactUrl: APP.CORP_CONTACT_URL,
+    corpMinHeadcount: APP.CORP_MIN_HEADCOUNT,
+    senderAddress: APP.SENDER_ADDRESS,
+    payDays: APP.PAY_DAYS,
     contactTel: APP.CONTACT_TEL,
     contactMail: APP.REPLY_TO,
     schedules,
@@ -100,10 +106,12 @@ function submitApplication_(payload) {
     throw new Error('ただいま申込が集中しています。少し時間をおいて、もう一度「申し込む」を押してください。');
   }
   let created;
+  let mailSent = true;
   try {
     // 同じ送信の再送（通信エラー後の押し直しなど）→ 登録済みの内容を返す
     const dup = kGetRecords_(APP.APP_APPLICATIONS, `${F.token} = "${app.token}" order by $id asc`);
     if (dup.length) return responseFrom_(app, dup, true);
+    checkDailyLimit_(app.email);
 
     const rows = seatTable_(todayYmd_());
     app.items.forEach(item => {
@@ -150,20 +158,21 @@ function submitApplication_(payload) {
       [F.token]: app.token,
     }));
     const ids = kAddRecords_(APP.APP_APPLICATIONS, records);
+    countDailyApply_(app.email);
     created = kGetRecords_(APP.APP_APPLICATIONS, `$id in (${ids.join(',')}) order by $id asc`);
     clearFormDataCache_();
+    // 申込受付メールはロックの中で送る（10分ごとの見回りが「まだ送っていない」と見て二重に送るのを防ぐ）。失敗しても申込は成立させる
+    try {
+      sendAndMark_(created, MAIL.APPLIED, mailApplied_(buildCtx_(created)));
+    } catch (err) {
+      mailSent = false;
+      console.error('申込受付メール失敗', err);
+    }
   } finally {
     lock.releaseLock();
   }
 
   // ここから先は失敗しても申込は成立させる
-  let mailSent = true;
-  try {
-    sendAndMark_(created, MAIL.APPLIED, mailApplied_(buildCtx_(created)));
-  } catch (err) {
-    mailSent = false;
-    console.error('申込受付メール失敗', err);
-  }
   try {
     notifyAdmin_(`新しい申込：${created.map(r => val_(r, F.no)).join('・')} ${app.company || app.name}`, adminNewApplicationBody_(app, created));
   } catch (err) { console.error('運営通知失敗', err); }
@@ -213,6 +222,39 @@ function adminNewApplicationBody_(app, created) {
 }
 
 
+/* ===================== いたずら対策：同じメールアドレスは1日N件まで ===================== */
+
+/** 今日の申込件数（メールアドレスごと）。スクリプトプロパティに日付ごとに保存し、前日以前の分は消す */
+function dailyApplyKey_() {
+  return 'APPLY_COUNT_' + todayYmd_().replace(/-/g, '');
+}
+
+function dailyApplyCounts_() {
+  try { return JSON.parse(prop_(dailyApplyKey_()) || '{}'); } catch (e) { return {}; }
+}
+
+function checkDailyLimit_(email) {
+  const n = dailyApplyCounts_()[String(email).toLowerCase()] || 0;
+  if (n >= APP.MAX_APPLY_PER_EMAIL_PER_DAY) {
+    throw new Error(`同じメールアドレスからのお申込みは、1日${APP.MAX_APPLY_PER_EMAIL_PER_DAY}件までとさせていただいております。` +
+      `追加のお申込みは、お電話（${APP.CONTACT_TEL}）またはメール（${APP.REPLY_TO}）でご連絡ください。`);
+  }
+}
+
+function countDailyApply_(email) {
+  try {
+    const key = dailyApplyKey_();
+    const counts = dailyApplyCounts_();
+    const e = String(email).toLowerCase();
+    counts[e] = (counts[e] || 0) + 1;
+    const props = PropertiesService.getScriptProperties();
+    props.getKeys().filter(k => k.indexOf('APPLY_COUNT_') === 0 && k !== key).forEach(k => props.deleteProperty(k));
+    setProp_(key, JSON.stringify(counts));
+  } catch (err) {
+    console.error('申込件数の記録に失敗（申込は受け付け済み）', err);
+  }
+}
+
 function responseFrom_(app, recs, mailSent) {
   const items = recs.map(r => itemFromRecord_(r, null));
   return {
@@ -255,6 +297,8 @@ function normalizeApplication_(p) {
   if (!pref) errors.push('都道府県');
   if (postalDigits && postalDigits.length !== 7) errors.push('郵便番号');
   if (['銀行振込', 'クレジットカード'].indexOf(payment) === -1) errors.push('お支払い方法');
+  if (p.agreeTerms !== true) errors.push('利用規約への同意');
+  if (String(p.website || '')) throw new Error('送信内容が不正です。ページを再読み込みしてください。');   // ボット除けの隠し欄（人には見えない）
 
   const raw = Array.isArray(p.courseItems) ? p.courseItems : [];
   if (!raw.length || raw.length > COURSE_ORDER.length) errors.push('ご希望のコース');

@@ -39,19 +39,44 @@ function reconcileById_(id) {
   }
 }
 
-/** まだ作業が残っていそうな申込をすべて処理（10分ごと） */
+/**
+ * まだ作業が残っていそうな申込をすべて処理（10分ごと）
+ * kintone の1日の利用回数を節約するため、一覧の内容と Stripe の状態から「今やることがある申込」だけを1件ずつ読み直す
+ * GAS の6分制限で途中終了しないよう、4分30秒を過ぎたら残りは次回（10分後）に回す
+ */
 function reconcileAll_() {
+  const started = Date.now();
   const from = addDaysYmd_(todayYmd_(), -30);
   const sts = [ST.APPLIED, ST.WAIT, ST.REISSUE, ST.PAID, ST.CANCEL].map(s => `"${s}"`).join(',');
   const q = `(${F.status} in (${sts}) and ${F.end} >= "${from}") or (${F.status} in (${sts}) and ${F.no} = "") order by $id asc`;
-  const recs = kGetRecords_(APP.APP_APPLICATIONS, q, ['$id', F.status, F.mailSent, F.courseType, F.newEventKey, F.reduceCount, F.actionConfirm]);
-  recs.filter(needsWork_).forEach(r => {
+  const recs = kGetRecords_(APP.APP_APPLICATIONS, q,
+    ['$id', F.no, F.status, F.mailSent, F.courseType, F.newEventKey, F.reduceCount, F.actionConfirm, F.start, F.end, F.stripeInvoiceId, F.dueDate, F.error]);
+  const invoiceStatus = invoiceStatusCache_();
+  for (const r of recs) {
+    if (Date.now() - started > 270000) { console.log('時間切れのため、残りは次回に処理します'); return; }
+    if (!needsWork_(r, invoiceStatus)) continue;
     try {
       reconcileById_(val_(r, '$id'));
     } catch (err) {
       console.error('処理を後回しにしました', val_(r, '$id'), err);
     }
-  });
+  }
+}
+
+/** 請求書の状態を1回の見回りの中で使い回す（同じ請求書を何度も問い合わせない）。問い合わせに失敗したら「変化なし」とみなして次回に回す */
+function invoiceStatusCache_() {
+  const cache = {};
+  return invoiceId => {
+    if (cache[invoiceId] === undefined) {
+      try {
+        cache[invoiceId] = stripeInvoiceStatus_(invoiceId).status;
+      } catch (err) {
+        console.error('Stripeの請求書の確認に失敗（次回に再確認）', invoiceId, err);
+        cache[invoiceId] = 'open';
+      }
+    }
+    return cache[invoiceId];
+  };
 }
 
 /** 「減らす人数」が入っていて、「実行確認」にチェックがある（お金が動くので両方そろったときだけ処理） */
@@ -59,15 +84,38 @@ function wantsReduce_(r) {
   return Number(val_(r, F.reduceCount)) > 0 && (val_(r, F.actionConfirm) || []).indexOf(ACTION_CONFIRM) !== -1;
 }
 
-function needsWork_(r) {
+/**
+ * 一覧の1件に「今やること」があるか
+ * @param {function(string):string} invoiceStatus 請求書ID → Stripeの状態（入金待ちのときだけ使う）
+ */
+function needsWork_(r, invoiceStatus) {
   if (isCorporate_(r)) return false;
   const st = val_(r, F.status);
   const sent = val_(r, F.mailSent) || [];
-  if (val_(r, F.newEventKey) && st !== ST.CANCEL) return true;
+  const has = flag => sent.indexOf(flag) !== -1;
+  if (st === ST.CANCEL) return !has(MAIL.CANCEL);
+  if (!val_(r, F.no)) return true;   // 手入力の申込（管理番号の自動入力がまだ）
+  if (val_(r, F.error)) return true;  // エラー表示中 → やり直して、直っていればエラー欄を消す
+  if (val_(r, F.newEventKey)) return true;
   if (wantsReduce_(r) && [ST.APPLIED, ST.WAIT, ST.PAID].indexOf(st) !== -1) return true;
-  if (st === ST.APPLIED) return sent.indexOf(MAIL.APPLIED) === -1 || sent.indexOf(MAIL.CANCEL) !== -1;
-  if (st === ST.CANCEL) return sent.indexOf(MAIL.CANCEL) === -1;
-  return st === ST.WAIT || st === ST.REISSUE || st === ST.PAID;
+  if (st === ST.APPLIED) return !has(MAIL.APPLIED);
+  if (st === ST.REISSUE) return true;
+  if (st === ST.PAID) {
+    if (!has(MAIL.PAID)) return true;
+    const start = val_(r, F.start);
+    if (!start) return false;
+    const now = new Date();
+    if (!has(MAIL.WEEK) && now >= atJst_(addDaysYmd_(start, -APP.WEEK_BEFORE_DAYS), APP.WEEK_BEFORE_HOUR)) return true;
+    return now >= atJst_(val_(r, F.end) || start, APP.THANKS_HOUR);   // 受講御礼メール → 受講済（メール済みでもステータスが残っていればやり直す）
+  }
+  if (st === ST.WAIT) {
+    const invoiceId = val_(r, F.stripeInvoiceId);
+    if (!invoiceId || !has(MAIL.INVOICE)) return true;
+    const due = val_(r, F.dueDate);
+    if (due && todayYmd_() > due && !has(MAIL.OVERDUE_NOTICE)) return true;
+    return !invoiceStatus || invoiceStatus(invoiceId) !== 'open';   // 支払い済み・無効など、状態が変わったときだけ
+  }
+  return false;
 }
 
 /**
@@ -141,28 +189,8 @@ function reconcileRecord_(rec) {
   if (st === ST.CANCEL) return onCancel_(rec);
 }
 
-/** 申込受付 */
+/** 申込受付（「キャンセルを取り消す」は2026/12/10に廃止。キャンセルは取り消さず、再申込で対応） */
 function onApplied_(rec) {
-  if (hasMail_(rec, MAIL.CANCEL)) {
-    // 「キャンセルを取り消す」で戻ってきた → 請求からやり直せる状態に戻す
-    const invoiceId = val_(rec, F.stripeInvoiceId);
-    const refunded = !!val_(rec, F.refundId);
-    let keepInvoice = false;
-    if (invoiceId && !refunded) keepInvoice = stripeInvoiceStatus_(invoiceId).status === 'paid';
-    const update = {
-      [F.mailSent]: (val_(rec, F.mailSent) || []).filter(m => [MAIL.CANCEL, MAIL.INVOICE, MAIL.OVERDUE_REISSUE, MAIL.OVERDUE_NOTICE].indexOf(m) === -1),
-      [F.actionConfirm]: [],
-      [F.mailLog]: appendLog_(rec, 'キャンセル取り消し（請求からやり直し）' + (refunded ? `／返金済み ${val_(rec, F.refundId)}` : '')),
-    };
-    if (!keepInvoice) Object.assign(update, { [F.stripeInvoiceId]: '', [F.invoiceUrl]: '', [F.dueDate]: '', [F.refundId]: '' });
-    kUpdateRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'), toKintone_(update));
-    if (refunded) {
-      notifyAdmin_(`返金済みの申込をキャンセル取り消し：${val_(rec, F.no)}`,
-        `返金済み（${val_(rec, F.refundId)}）の申込が「申込受付」に戻りました。請求は最初からやり直しになります。\n${recordUrl_(APP.APP_APPLICATIONS, val_(rec, '$id'))}`);
-    }
-    refreshSchedule_([val_(rec, F.eventKey)]);
-    return;
-  }
   if (val_(rec, F.newEventKey)) {
     changeSchedule_(rec);
     rec = kGetRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'));
@@ -197,6 +225,30 @@ function onWaiting_(rec) {
   }
   const s = checkPayment_(rec);
   if (s.status === 'open') handleOverdue_(rec, s);
+  else if (s.status === 'void') recoverVoidInvoice_(rec);
+}
+
+/**
+ * 入金待ちなのに請求書が「無効」になっている
+ * （請求書の作り直しで、古い請求書を無効にした直後に通信エラーなどで止まった場合など）
+ * → 同じ内容で請求書を作り直してお客様に送り、担当者にも知らせる（支払えない請求書のまま放置しない）
+ * 重複防止キーは「無効になった請求書ID＋内容」なので、止まる前に新しい請求書ができていればそれを使う（二重に作らない）
+ */
+function recoverVoidInvoice_(rec) {
+  const oldId = val_(rec, F.stripeInvoiceId);
+  const group = sameInvoice_(rec).filter(r => [ST.WAIT, ST.REISSUE].indexOf(val_(r, F.status)) !== -1);
+  let due = val_(rec, F.dueDate);
+  if (!due || due < todayYmd_()) due = dueFor_(earliestStart_(group));
+  const created = createInvoiceFor_(group, due, oldId);
+  const fresh = group.map(r => kGetRecord_(APP.APP_APPLICATIONS, val_(r, '$id')));
+  const ctx = invoiceCtx_(fresh, created.hostedUrl, created.pdfUrl);
+  ctx.reissueReason = 'recovered';
+  ctx.konbini = created.allowKonbini;
+  sendWithLog_(fresh, mailInvoice_(ctx), `無効になっていた請求書（${oldId}）を作り直し`);
+  notifyAdmin_(`請求書を作り直しました：${fresh.map(r => val_(r, F.no)).join('・')}`,
+    `入金待ちの請求書（${oldId}）が無効になっていたため、同じ内容で作り直してお客様に送りました（新しい請求書：${created.id}）。\n` +
+    '自動処理の途中で止まった場合に起きます。Stripeの画面で請求書を無効にした場合は、今後はkintoneの「キャンセル」をお使いください。\n' +
+    recordUrl_(APP.APP_APPLICATIONS, val_(rec, '$id')));
 }
 
 /** 請求書再発行中（宮良さんが「請求書を再発行する」を押した）：宛名・住所などを直した内容で作り直す */
@@ -263,8 +315,9 @@ function onPaid_(rec) {
     rec = kGetRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'));
   }
 
-  if (!hasMail_(rec, MAIL.THANKS) && now >= atJst_(end, APP.THANKS_HOUR)) {
-    sendAndMark_([rec], MAIL.THANKS, mailThanks_(buildCtx_([rec])));
+  if (now >= atJst_(end, APP.THANKS_HOUR)) {
+    // 受講御礼メールの「送信済み」が入ってから「受講が完了した」を押す（kintone側のボタンはこの印があるときだけ出る＝人には押せない）
+    if (!hasMail_(rec, MAIL.THANKS)) sendAndMark_([rec], MAIL.THANKS, mailThanks_(buildCtx_([rec])));
     runActionIfStill_(val_(rec, '$id'), ACTION.DONE, ST.PAID);
   }
 }
@@ -292,27 +345,26 @@ function onCancel_(rec) {
     (val_(r, '$id') === id || val_(rec, F.cancelScope) === CANCEL_SCOPE.ALL));
   const targetIds = targets.map(r => val_(r, '$id'));
 
-  let refund = null;
+  // キャンセルする講習が載っている請求書ごとに処理する（一部だけ手動で入金確認した後などは、請求書が分かれている）
+  const groups = groupByInvoice_(targets).map(g => Object.assign(g, { s: g.invoiceId ? stripeInvoiceStatus_(g.invoiceId) : null }));
+  const refundGroups = groups.filter(g => (g.s && g.s.status === 'paid') || (!(g.s && g.s.status === 'open') && g.recs.some(r => val_(r, F.depositDate))));
+  if (val_(rec, F.refund) !== '' && refundGroups.length > 1) {
+    throw new Error('「返金額」の指定は、返金する請求書が1枚のときだけ使えます。「返金額」を空にする（全額返金）か、講習ごとに「この講習のみ」でキャンセルしてください');
+  }
+  const refunds = [];
   let newInvoice = null;
-  let paidOnStripe = false;
-  const invoiceId = val_(rec, F.stripeInvoiceId);
-  if (invoiceId) {
-    const s = stripeInvoiceStatus_(invoiceId);
-    paidOnStripe = s.status === 'paid';
-    const onInvoice = targets.filter(r => val_(r, F.stripeInvoiceId) === invoiceId);
-    if (s.status === 'open') {
-      newInvoice = cancelUnpaid_(rec, onInvoice, targetIds, invoiceId, s);
-    } else if (s.status === 'paid') {
-      refund = refundPaid_(rec, onInvoice, s);
+  groups.forEach(g => {
+    if (g.s && g.s.status === 'open') {
+      newInvoice = cancelUnpaid_(g.recs[0], g.recs, targetIds, g.invoiceId, g.s) || newInvoice;
+    } else if (g.s && g.s.status === 'paid') {
+      refunds.push(refundPaid_(rec, g.recs, g.s));
+    } else {
+      // 請求書なし・無効（Stripeを通さず手動で入金確認した講習）→ 返金は手作業（担当者に通知）
+      const manualPaid = g.recs.filter(r => val_(r, F.depositDate));
+      if (manualPaid.length) refunds.push(refundAmount_(rec, manualPaid, { outOfBand: true }, cancelRefundAmount_(rec, manualPaid), '', 'cancel'));
     }
-  }
-  // Stripeを通さず手動で入金確認した講習のキャンセル → 返金は手作業（担当者に通知）
-  const manualPaid = targets.filter(r => val_(r, F.depositDate));
-  if (!paidOnStripe && manualPaid.length) {
-    const typed = val_(rec, F.refund);
-    const amount = typed !== '' ? Number(typed) : manualPaid.reduce((t, r) => t + (Number(val_(r, F.allPrice)) || 0), 0);
-    refund = refundAmount_(rec, manualPaid, { outOfBand: true }, amount, '');
-  }
+  });
+  const refund = mergeRefunds_(refunds.filter(Boolean));
 
   sendAndMark_(targets, MAIL.CANCEL, mailCancel_(buildCtx_(targets, {
     refund, newInvoice, cancelText: val_(rec, F.cancelText),
@@ -348,15 +400,53 @@ function cancelUnpaid_(rec, onInvoice, targetIds, invoiceId, s) {
  * Stripeで返金できない支払い（コンビニ払い・Stripe以外の入金）は担当者に通知して手作業にする
  */
 function refundPaid_(rec, onInvoice, s) {
-  const typed = val_(rec, F.refund);
-  const amount = typed !== '' ? Number(typed) : onInvoice.reduce((t, r) => t + (Number(val_(r, F.allPrice)) || 0), 0);
-  const already = onInvoice.find(r => val_(r, F.refundId));
-  if (already) return { mode: 'auto', amount, receiptUrl: s.chargeId ? stripeChargeReceiptUrl_(s.chargeId) : '', bankTransfer: s.methodType === 'customer_balance' };
-  return refundAmount_(rec, onInvoice, s, amount, `ama-refund-${onInvoice.map(x => val_(x, '$id')).join('-')}`);
+  const amount = cancelRefundAmount_(rec, onInvoice);
+  const ids = onInvoice.map(x => val_(x, '$id'));
+  // すでにこのキャンセルの返金をしていれば（返金の後で止まって、やり直している場合）、もう一度は返金しない。
+  // 判定は Stripe 側の記録（metadata.kind＝cancel）で行う。「人数を減らす」の返金（kind＝reduce）はキャンセルの返金とは別に数える
+  if (!s.outOfBand && s.paymentIntentId && s.methodType !== 'konbini') {
+    const prior = stripeListRefunds_(s.paymentIntentId).find(x =>
+      x.metadata.kind === 'cancel' && x.metadata.kintone_ids === ids.join(',') && ['failed', 'canceled'].indexOf(x.status) === -1);
+    if (prior) return { mode: 'auto', amount: prior.amount, receiptUrl: s.chargeId ? stripeChargeReceiptUrl_(s.chargeId) : '', bankTransfer: s.methodType === 'customer_balance' };
+  }
+  return refundAmount_(rec, onInvoice, s, amount, `ama-refund-${ids.join('-')}`, 'cancel');
 }
 
-/** Stripeで amount 円を返金して、レコードに返金IDを記録する（返金できない支払いは担当者に通知） */
-function refundAmount_(rec, onInvoice, s, amount, idemKey) {
+/** キャンセルの返金額：押したレコードの「返金額」が入っていればその額、空欄なら対象講習の総額（税込・人数を減らした後の金額） */
+function cancelRefundAmount_(rec, recs) {
+  const typed = val_(rec, F.refund);
+  return typed !== '' ? Number(typed) : recs.reduce((t, r) => t + (Number(val_(r, F.allPrice)) || 0), 0);
+}
+
+/** 請求書IDごとに分ける（請求書なしは invoiceId が空の組） → [{ invoiceId, recs }]（並び順は最初に出てきた順） */
+function groupByInvoice_(recs) {
+  const groups = [];
+  recs.forEach(r => {
+    const invoiceId = val_(r, F.stripeInvoiceId);
+    let g = groups.find(x => x.invoiceId === invoiceId);
+    if (!g) { g = { invoiceId, recs: [] }; groups.push(g); }
+    g.recs.push(r);
+  });
+  return groups;
+}
+
+/** 返金結果をまとめる（請求書が複数のとき）。1つでも手作業があれば「手作業」の案内にする */
+function mergeRefunds_(list) {
+  if (!list.length) return null;
+  if (list.length === 1) return list[0];
+  return {
+    mode: list.some(x => x.mode === 'manual') ? 'manual' : 'auto',
+    amount: list.reduce((t, x) => t + (Number(x.amount) || 0), 0),
+    receiptUrl: (list.find(x => x.receiptUrl) || {}).receiptUrl || '',
+    bankTransfer: list.some(x => x.bankTransfer),
+  };
+}
+
+/**
+ * Stripeで amount 円を返金して、レコードに返金IDを記録する（返金できない支払いは担当者に通知）
+ * @param {string} kind 'cancel'（キャンセル）／'reduce'（人数を減らす）。Stripeの返金の metadata に残し、二重返金の判定に使う
+ */
+function refundAmount_(rec, onInvoice, s, amount, idemKey, kind) {
   const nos = onInvoice.map(r => val_(r, F.no)).join('・');
   const url = recordUrl_(APP.APP_APPLICATIONS, val_(rec, '$id'));
   if (!(amount > 0)) return null;
@@ -373,10 +463,13 @@ function refundAmount_(rec, onInvoice, s, amount, idemKey) {
   }
   if (!(amount > 0)) return null;
 
-  const r = stripeCreateRefund_(s.paymentIntentId, amount, { kintone_nos: nos, reason_note: 'お客様からの申し出' }, idemKey);
+  const r = stripeCreateRefund_(s.paymentIntentId, amount, {
+    kintone_nos: nos, kintone_ids: onInvoice.map(x => val_(x, '$id')).join(','), kind, reason_note: 'お客様からの申し出',
+  }, idemKey);
+  const kindLabel = kind === 'reduce' ? '人数変更' : 'キャンセル';
   kUpdateRecords_(APP.APP_APPLICATIONS, onInvoice.map(x => ({
     id: val_(x, '$id'),
-    record: toKintone_({ [F.refundId]: r.id, [F.mailLog]: appendLog_(x, `Stripeで返金 ${yen_(amount)}（${r.id}）`) }),
+    record: toKintone_({ [F.refundId]: r.id, [F.mailLog]: appendLog_(x, `Stripeで返金（${kindLabel}）${yen_(amount)}（${r.id}）`) }),
   })));
   return { mode: 'auto', amount, receiptUrl: s.chargeId ? stripeChargeReceiptUrl_(s.chargeId) : '', bankTransfer: s.methodType === 'customer_balance' };
 }
@@ -411,13 +504,22 @@ function reduceHeadcount_(rec) {
   const lines = plan.map(x => `・${courseLabelOf_(courseKeyOf_(val_(x.r, F.courseType)), val_(x.r, F.plan), val_(x.r, F.planDays), val_(x.r, F.courseType))}（${jpRange_(val_(x.r, F.start), val_(x.r, F.end) || val_(x.r, F.start))}）：${x.people}名 → ${x.after}名`);
 
   // 入金済みは先に返金（同じ内容の返金は Stripe の重複防止キーで1回だけ）
+  // 請求書ごとに返金する。Stripeで払われていない分（手動で入金確認・請求書が無効）は担当者に手作業を依頼
   let refund = null;
   const invoiceId = val_(rec, F.stripeInvoiceId);
   const s = invoiceId ? stripeInvoiceStatus_(invoiceId) : null;
-  if (st === ST.PAID && s && s.status === 'paid') {
-    const amount = plan.reduce((t, x) => t + x.refund, 0);
-    const key = `ama-reduce-${plan.map(x => `${val_(x.r, '$id')}x${x.people}to${x.after}`).join('-')}`;
-    refund = refundAmount_(rec, plan.map(x => x.r), s, amount, key);
+  if (st === ST.PAID) {
+    const results = groupByInvoice_(plan.map(x => x.r)).map(g => {
+      const part = plan.filter(x => g.recs.indexOf(x.r) !== -1);
+      const amount = part.reduce((t, x) => t + x.refund, 0);
+      const gs = g.invoiceId === invoiceId ? s : (g.invoiceId ? stripeInvoiceStatus_(g.invoiceId) : null);
+      if (gs && gs.status === 'paid') {
+        const key = `ama-reduce-${part.map(x => `${val_(x.r, '$id')}x${x.people}to${x.after}`).join('-')}`;
+        return refundAmount_(rec, g.recs, gs, amount, key, 'reduce');
+      }
+      return refundAmount_(rec, g.recs, { outOfBand: true }, amount, '', 'reduce');
+    });
+    refund = mergeRefunds_(results.filter(Boolean));
   }
 
   kUpdateRecords_(APP.APP_APPLICATIONS, plan.map(x => ({
@@ -519,8 +621,13 @@ function earliestStart_(recs) {
   return recs.map(r => val_(r, F.start)).filter(Boolean).sort()[0] || todayYmd_();
 }
 
-/** 請求書を作って、kintoneに請求書ID・URL・支払期限を記録する（メールは送らない） */
-function createInvoiceFor_(recs, due) {
+/**
+ * 請求書を作って、kintoneに請求書ID・URL・支払期限を記録する（メールは送らない）
+ * @param {string=} replacesId 作り直すときの元の請求書ID（重複防止キーに入れる。初回発行は空）
+ *   重複防止キー＝申込ID＋元の請求書ID＋内容の指紋。
+ *   → 途中で止まってやり直したときは同じ請求書が返り（二重に作らない）、内容や元の請求書が違えば必ず新しく作る
+ */
+function createInvoiceFor_(recs, due, replacesId) {
   const evs = eventsFor_(recs);
   const items = recs.map(r => itemFromRecord_(r, evs));
   const r0 = recs[0];
@@ -540,6 +647,8 @@ function createInvoiceFor_(recs, due) {
 
   const company = val_(r0, F.company);
   const name = val_(r0, F.name);
+  const footer = `宛名：${val_(r0, F.addressee).replace(/\n/g, ' ')}` + (val_(r0, F.invoiceAddress) ? `\n住所：${val_(r0, F.invoiceAddress)}` : '');
+  const ids = recs.map(r => val_(r, '$id')).join('-');
   const customerId = stripeFindOrCreateCustomer_(val_(r0, F.mail), company ? `${company} ${name} 様` : `${name} 様`,
     { kintone_group: val_(r0, F.groupId) || val_(r0, F.no) });
 
@@ -549,8 +658,8 @@ function createInvoiceFor_(recs, due) {
     dueUnix: Math.floor(atJst_(due, 23).getTime() / 1000) + 59 * 60,
     allowKonbini,
     metadata: { kintone_nos: recs.map(r => val_(r, F.no)).join(','), kintone_ids: recs.map(r => val_(r, '$id')).join(',') },
-    footer: `宛名：${val_(r0, F.addressee).replace(/\n/g, ' ')}` + (val_(r0, F.invoiceAddress) ? `\n住所：${val_(r0, F.invoiceAddress)}` : ''),
-    idemKey: `ama-${recs.map(r => val_(r, '$id')).join('-')}-${Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMddHHmm')}`,
+    footer,
+    idemKey: `ama-${ids}-${replacesId || 'new'}-${hash_(JSON.stringify([val_(r0, F.mail), lines, due, allowKonbini, footer]))}`,
   });
 
   kUpdateRecords_(APP.APP_APPLICATIONS, recs.map(r => ({
@@ -565,8 +674,10 @@ function replaceInvoice_(recs, oldInvoiceId, s, due) {
   if (s.amountPaid > 0) {
     throw new Error(`一部入金済み（${yen_(s.amountPaid)}）の請求書（${oldInvoiceId}）のため、自動では作り直せません。Stripeで確認してください`);
   }
+  // 先に古い請求書を無効にする（お客様が払える請求書を2枚にしない）。
+  // この後で止まっても、次の見回りで recoverVoidInvoice_ が同じ内容で作り直す
   stripeVoidInvoice_(oldInvoiceId);
-  return createInvoiceFor_(recs, due);
+  return createInvoiceFor_(recs, due, oldInvoiceId);
 }
 
 /** 同じグループで、まだ請求書のない申込をまとめて1枚の請求書にする */

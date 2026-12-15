@@ -31,7 +31,15 @@ function signature_() {
 }
 
 function greeting_(ctx) {
-  return `${ctx.addressee}\n\n`;
+  return `${plain_(ctx.addressee)}\n\n`;
+}
+
+/**
+ * お客様が入力した文字（宛名・住所など）を、装飾記号やリンクとして扱わずにそのまま載せる
+ * （例：会社名に「[お支払いはこちら](https://…)」と書かれても、リンクにならない）
+ */
+function plain_(s) {
+  return `\u0001${String(s == null ? '' : s).replace(/[\u0000-\u0002]/g, '')}\u0002`;
 }
 
 function itemBlock_(it, withPrice) {
@@ -105,8 +113,8 @@ function mailApplied_(ctx) {
       `${heading_('受付番号')}\n==**${ctx.nos.join('、')}**==\n\n` +
       `${heading_('お申込み内容')}\n${itemsBlock_(ctx, true)}\n\n` +
       `${heading_('ご請求予定額')}\n**${yen_(ctx.totalInc)}（税込）**\n\n` +
-      `${heading_('請求書・領収書の宛名')}\n${ctx.addressee}\n\n` +
-      `${heading_('請求書・領収書の住所')}\n${ctx.invoiceAddress || '記載なし'}\n\n` +
+      `${heading_('請求書・領収書の宛名')}\n${plain_(ctx.addressee)}\n\n` +
+      `${heading_('請求書・領収書の住所')}\n${ctx.invoiceAddress ? plain_(ctx.invoiceAddress) : '記載なし'}\n\n` +
       `${heading_('ご希望のお支払い方法')}\n${ctx.paymentLabel}\n\n` +
       `${heading_('今後の流れ')}\n` +
       '1. 担当者が内容を確認のうえ、**請求書をメールでお送りします。**\n' +
@@ -125,7 +133,14 @@ const REISSUE_INTRO_ = {
     '__以前お送りした請求書は無効となりましたので、破棄していただきますようお願いいたします。__\n\n',
   partial: '一部の講習のお支払いを確認いたしましたので、**残りの講習分のご請求書を作り直しました。**\n' +
     '__以前お送りした請求書は無効となりました。__こちらの新しい請求書からお支払いください。\n\n',
+  recovered: 'お手続きの都合により、**ご請求書を作り直しました。**\n' +
+    '__以前お送りした請求書は無効となりました。__こちらの新しい請求書からお支払いください。\n\n',
 };
+
+/** Stripe からも同じ請求書メールが届くことのお知らせ */
+const STRIPE_DUPLICATE_NOTE_ =
+  '※決済代行会社（Stripe）からも、同じ内容の請求書メールが届きます。\n' +
+  '　本メールは、お客様に念のため弊社からもお送りしているもので、決済代行会社からの請求書と同様の内容です。\n\n';
 
 /** 請求書送付（「請求書を送る」を押したとき／再発行のとき） */
 function mailInvoice_(ctx) {
@@ -137,6 +152,7 @@ function mailInvoice_(ctx) {
       intro +
       (intro ? '' : 'お申込みいただいた講習の**ご請求書**をお送りします。\n') +
       '下のお支払いページから、お支払い方法をお選びください。\n\n' +
+      STRIPE_DUPLICATE_NOTE_ +
       `■ ==**お支払いページ**==（請求書の確認・ダウンロードもこちら）\n${ctx.invoiceUrl}\n\n` +
       (ctx.invoicePdf ? `${heading_('請求書PDF')}\n${ctx.invoicePdf}\n\n` : '') +
       `${heading_('ご請求額')}\n**${yen_(ctx.totalInc)}（税込）**\n\n` +
@@ -306,6 +322,7 @@ function sendMail_(to, mail) {
 
 /* ===================== 装飾の変換 ===================== */
 
+const MAIL_PLAIN_RE_ = /\u0001([^\u0001\u0002]*)\u0002/g;
 const MAIL_LINK_RE_ = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
 const MAIL_URL_RE_ = /https?:\/\/[A-Za-z0-9\-._~:\/?#\[\]@!$&'*+,;=%]+/g;
 
@@ -322,12 +339,15 @@ function renderMail_(body) {
   const back = (str, arr) => str.replace(/\u0000(\d+)\u0000/g, (m, i) => arr[Number(i)]);
   const strip = str => str.replace(/\*\*|==|__/g, '');
 
+  // お客様の入力（plain_ で囲んだ部分）は、装飾もリンクもしない
   let text = String(body)
+    .replace(MAIL_PLAIN_RE_, (m, raw) => hold(textParts, raw))
     .replace(MAIL_LINK_RE_, (m, label, url) => `${label}\n${hold(textParts, url)}`)
     .replace(MAIL_URL_RE_, url => hold(textParts, url));
   text = back(strip(text), textParts);
 
   let html = String(body)
+    .replace(MAIL_PLAIN_RE_, (m, raw) => hold(htmlParts, mailEsc_(raw)))
     .replace(MAIL_LINK_RE_, (m, label, url) => hold(htmlParts, `<a href="${mailEsc_(url)}">${mailEsc_(strip(label))}</a>`))
     .replace(MAIL_URL_RE_, url => hold(htmlParts, `<a href="${mailEsc_(url)}">${mailEsc_(url)}</a>`));
   html = mailEsc_(html)
@@ -339,6 +359,7 @@ function renderMail_(body) {
   return { text, html };
 }
 
+/** 運営への通知（スクリプトプロパティ ADMIN_TO があればそちら＝テスト中の宛先） */
 function notifyAdmin_(subject, body) {
-  GmailApp.sendEmail(APP.ADMIN_TO, `【AMA自動処理】${subject}`, body, { name: 'AMA申込システム' });
+  GmailApp.sendEmail(prop_('ADMIN_TO') || APP.ADMIN_TO, `【AMA自動処理】${subject}`, body, { name: 'AMA申込システム' });
 }

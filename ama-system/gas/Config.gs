@@ -26,6 +26,7 @@
  *   CALENDAR_ID                 setupCalendar を実行すると自動で入る
  *   PHOTO_FOLDER_ID             setupPhotoFolders を実行すると自動で入る
  *   WEBHOOK_KEY                 setupWebhookKey を実行すると自動で入る
+ *   ADMIN_TO                    （任意）運営への通知先を一時的に変えたいときだけ。テスト中は宮良さんのアドレスを入れる
  */
 
 const APP = {
@@ -35,12 +36,18 @@ const APP = {
 
   SENDER_NAME: 'エアコンマートアカデミー',
   REPLY_TO: 'a_m_academy@nissho-sk.co.jp',
-  ADMIN_TO: 'y_miyara@nissho-sk.co.jp',   // 運営への通知先（テスト中は宮良さん）
+  ADMIN_TO: 'a_m_academy@nissho-sk.co.jp', // 運営への通知先（本番）。スクリプトプロパティ ADMIN_TO があればそちらを優先（テスト中は宮良さん）
+  SENDER_ADDRESS: 'airconmartacademy@gmail.com', // お客様へのメールの送信元（完了画面の「迷惑メールフォルダ」の案内に表示するだけ）
   CONTACT_TEL: '0120-711-997',
   SITE_URL: 'https://aircon-ama.com/',                    // 取付講習HP
   CLEANING_SITE_URL: 'https://cleaning.aircon-ama.com/',   // 洗浄講習HP
   ACADEMY_URL: 'https://aircon-ama.com/academy',           // アカデミー紹介ページ（受講御礼メールに載せる）
   RULES_URL: 'https://aircon-ama.com/rules',
+  // 法人（4名以上）のお問い合わせ先。講習の系統（取付／洗浄）ごと
+  CORP_CONTACT_URL: { install: 'https://aircon-ama.com/contact', cleaning: 'https://cleaning.aircon-ama.com/contact/' },
+  CORP_MIN_HEADCOUNT: 4,       // この人数以上を選んだら、法人プランのお問い合わせを案内する（申込自体はできる）
+  MAX_APPLY_PER_EMAIL_PER_DAY: 2, // 同じメールアドレスからの申込は1日この件数まで（いたずら対策）
+  CALENDAR_NAME: 'AMA講習日程（テスト）', // setupCalendar で作るカレンダーの名前（本番切り替え時に「AMA講習日程」へ）
   FORM_URL: '',                // HPの申込ページのURL（空ならこのWebアプリのURL）。受講御礼メールのプラス1日練習パック案内に使う
 
   PAY_DAYS: 7,                 // 支払期限：請求書を送った日から7日（ただし講習開始日の前日まで）
@@ -132,6 +139,22 @@ const COURSES = {
 const COURSE_ORDER = ['取付講習', '家庭用洗浄講習', '業務用洗浄講習', 'プラス1日練習パック'];
 
 /**
+ * 講習の系統（取付／洗浄）ごとの規約。申込フォームの同意チェックの横に表示する
+ * 系統の決め方：取付講習＝取付、家庭用・業務用洗浄＝洗浄、練習パックはA枠＝取付・B/C枠＝洗浄（練習パックは ALUMNI_PLANS の line を使う）
+ */
+const RULES = {
+  install: { title: '取付講習', links: [
+    { label: '利用規約', url: 'https://aircon-ama.com/rules' },
+    { label: '特定商取引法に基づく表記', url: 'https://aircon-ama.com/trade' },
+  ] },
+  cleaning: { title: '洗浄講習', links: [
+    { label: '利用規約', url: 'https://cleaning.aircon-ama.com/agreement/' },
+  ] },
+};
+/** コース → 系統（練習パックは参加区分で決まるので null） */
+const COURSE_LINE = { '取付講習': 'install', '家庭用洗浄講習': 'cleaning', '業務用洗浄講習': 'cleaning', 'プラス1日練習パック': null };
+
+/**
  * 法人団体の申込（自動化の対象外。kintoneで手入力・手作業で運用する）
  *   155「講習種別」がこの値のレコードは、自動処理（メール・請求書・残席・返金）を一切行わない
  *   154「受付区分」が法人団体の開催回は、申込フォームに出さず、残席も数えない（カレンダーには【法人】として出す）
@@ -150,9 +173,9 @@ const PLAN_MORE = 'それ以上';
  *   'sharedLimited' … 共通の定員を使い、さらに上限あり（154「業務用の上限」alumni_gyomu_max）
  */
 const ALUMNI_PLANS = [
-  { code: 'A', label: 'A枠（取付）', note: '取付講習を修了（予定含む）', seat: 'separate' },
-  { code: 'B', label: 'B枠（家庭用）', note: '家庭用洗浄講習を修了（予定含む）', seat: 'shared' },
-  { code: 'C', label: 'C枠（業務用）', note: '業務用洗浄講習を修了（予定含む）', seat: 'sharedLimited' },
+  { code: 'A', label: 'A枠（取付）', note: '取付講習を修了（予定含む）', seat: 'separate', line: 'install' },
+  { code: 'B', label: 'B枠（家庭用）', note: '家庭用洗浄講習を修了（予定含む）', seat: 'shared', line: 'cleaning' },
+  { code: 'C', label: 'C枠（業務用）', note: '業務用洗浄講習を修了（予定含む）', seat: 'sharedLimited', line: 'cleaning' },
 ];
 
 /** 受講御礼メールに載せるプラス1日練習パックの案内（練習パック以外の受講者向け） */
@@ -190,7 +213,8 @@ const REVIEW_PS =
 /** アプリ155のステータス・アクション名（kintoneのプロセス管理と完全一致） */
 const ST = { APPLIED: '申込受付', WAIT: '入金待ち', REISSUE: '請求書再発行中', PAID: '入金済', DONE: '受講済', CANCEL: 'キャンセル' };
 const ACTION = {
-  INVOICE: '請求書を送る', PAID: '入金を確認した', DONE: '受講が完了した',
+  INVOICE: '請求書を送る', PAID: '入金を確認した',
+  DONE: '受講が完了した',     // GAS専用。kintone側の表示条件を「自動メール 送信済み に 受講御礼 を含む」にして、人の画面には出さない
   REISSUE: '請求書を再発行する', REISSUE_DONE: '再発行を完了（自動）',
   CHANGE: '日程を変更する',   // 申込受付・入金待ち・入金済で押せる（ステータスは変わらない。「日程変更先」を見て処理する）
   REDUCE: '人数を減らす',     // 同上（「減らす人数」を見て処理する）

@@ -117,3 +117,14 @@ function buildInvoiceAddress_(postalHyphen, pref, street) {
   if (s.indexOf(pref) === 0) s = s.slice(pref.length).trim();
   return [postalHyphen ? `〒${postalHyphen}` : '', `${pref}${s}`].filter(Boolean).join(' ');
 }
+
+/** 文字列の短い指紋（FNV-1a 32bit・16進）。Stripeの重複防止キーを「内容ごと」に分けるために使う */
+function hash_(s) {
+  let h = 0x811c9dc5;
+  const str = String(s);
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}

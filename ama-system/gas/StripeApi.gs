@@ -124,13 +124,23 @@ function stripeInvoiceStatus_(invoiceId) {
 function stripeCreateRefund_(paymentIntentId, amount, metadata, idemKey) {
   const r = stripeCall_('POST', 'refunds', {
     payment_intent: paymentIntentId, amount, reason: 'requested_by_customer', metadata,
-  }, idemKey);
+  }, idemKey || undefined);
   return { id: r.id, status: r.status };
 }
 
 /** 支払いの領収書URL（返金後は返金の内容も載る） */
 function stripeChargeReceiptUrl_(chargeId) {
   return stripeCall_('GET', `charges/${chargeId}`, {}).receipt_url || '';
+}
+
+/**
+ * 支払い（PaymentIntent）についた返金の一覧（新しい順・最大100件）
+ * キャンセルの返金がすでに行われたかを、Stripe側の記録（metadata.kind）で確かめるために使う
+ * @return {Array<{ id, amount, status, metadata }>}
+ */
+function stripeListRefunds_(paymentIntentId) {
+  const r = stripeCall_('GET', 'refunds', { payment_intent: paymentIntentId, limit: 100 });
+  return (r.data || []).map(x => ({ id: x.id, amount: Number(x.amount) || 0, status: x.status, metadata: x.metadata || {} }));
 }
 
 function stripeVoidInvoice_(invoiceId) {
