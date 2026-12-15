@@ -111,6 +111,7 @@ function checkSetup() {
   requireOwner_();
   ['KINTONE_TOKEN_EVENTS', 'KINTONE_TOKEN_APPLICATIONS', 'STRIPE_SECRET_KEY', 'STRIPE_TAX_RATE_ID', 'CALENDAR_ID', 'PHOTO_FOLDER_ID', 'WEBHOOK_KEY']
     .forEach(k => console.log(`${k}：${prop_(k) ? 'OK' : '未設定'}`));
+  console.log('請求書の自動送信：' + (autoInvoiceOn_() ? 'オン（ホームページからの申込）' : 'オフ') + (prop_('AUTO_INVOICE') ? `（スクリプトプロパティ AUTO_INVOICE＝${prop_('AUTO_INVOICE')}）` : ''));
   console.log('運営への通知先：' + (prop_('ADMIN_TO') || APP.ADMIN_TO) + (prop_('ADMIN_TO') ? '（スクリプトプロパティ ADMIN_TO で上書き中）' : ''));
   console.log('開催日程マスタ：' + loadEvents_(todayYmd_()).length + '件');
   console.log('申込：' + kGetRecords_(APP.APP_APPLICATIONS, 'order by $id desc', ['$id']).length + '件');

@@ -24,7 +24,7 @@ function evalQuery(app,q){
   return recs;
 }
 function calc154(r){r.event_label={value:(V(r,'reception_type')==='法人団体'?'【法人】':'')+V(r,'venue')+'｜'+V(r,'start_date')+'｜'+V(r,'course_type')+'（'+(V(r,'plan')==='それ以上'?V(r,'plan_days')+'日':V(r,'plan'))+'）'};}
-function calc155(r){const ex=Number(V(r,'list_price'))*Number(V(r,'people'))-Number(V(r,'discount')||0);r.all_price={value:String(ex+Math.round(ex*0.1))};}
+function calc155(r){const ex=Number(V(r,'list_price'))*Number(V(r,'people'))-Number(V(r,'discount')||0);r.all_price={value:String(ex+Math.round(ex*0.1))};/* kintoneの計算式と同じ：IF(invoice_address_ch="",IF(post_code="","","〒"&post_code&" ")&prefectures&address,invoice_address_ch) */r.invoice_address={value:V(r,'invoice_address_ch')?V(r,'invoice_address_ch'):(V(r,'post_code')?'〒'+V(r,'post_code')+' ':'')+(V(r,'prefectures')||'')+(V(r,'address')||'')};}
 function lookup(r){for(const k of ['event_key','new_event_key']){if(V(r,k)&&!kt[154].find(e=>V(e,'event_label')===V(r,k)))throw new Error('lookup fail '+V(r,k));}}
 const SAME=['日程を変更する','人数を減らす'];const ACTIONS={'請求書を再発行する':['入金待ち','請求書再発行中'],'再発行を完了（自動）':['請求書再発行中','入金待ち'],'キャンセルにする（再発行中）':['請求書再発行中','キャンセル'],'請求書を送る':['申込受付','入金待ち'],'入金を確認した':['入金待ち','入金済'],'受講が完了した':['入金済','受講済'],'キャンセルにする':['入金待ち','キャンセル'],'キャンセルにする（入金後）':['入金済','キャンセル'],'キャンセルにする（請求前）':['申込受付','キャンセル'],'キャンセルを取り消す':['キャンセル','申込受付']};
 const webhookQueue=[];const kCalls={n:0};
@@ -52,7 +52,7 @@ function stripeHandler0(method,url,payload){
   const path=url.replace('https://api.stripe.com/v1/','').split('?')[0];const P=new URLSearchParams(payload||url.split('?')[1]||'');
   if(path==='customers'&&method==='get')return{data:Object.values(stripe.cust).filter(c=>c.email===P.get('email'))};
   if(path==='customers'){const id='cus_'+stripe.seq++;stripe.cust[id]={id,email:P.get('email'),name:P.get('name')};return{id};}
-  if(path==='invoices'&&method==='post'){const id='in_'+stripe.seq++;stripe.inv[id]={id,created:Math.floor(NOW/1000),status:'draft',items:[],types:P.getAll('payment_settings[payment_method_types][0]').concat(P.getAll('payment_settings[payment_method_types][1]'),P.getAll('payment_settings[payment_method_types][2]')),due:P.get('due_date')};return stripe.inv[id];}
+  if(path==='invoices'&&method==='post'){const id='in_'+stripe.seq++;stripe.inv[id]={id,created:Math.floor(NOW/1000),status:'draft',items:[],types:P.getAll('payment_settings[payment_method_types][0]').concat(P.getAll('payment_settings[payment_method_types][1]'),P.getAll('payment_settings[payment_method_types][2]')),due:P.get('due_date'),footer:P.get('footer')};return stripe.inv[id];}
   if(path==='invoiceitems'){stripe.inv[P.get('invoice')].items.push([P.get('description'),Number(P.get('amount'))]);return{};}
   let m;
   if(m=path.match(/^invoices\/(\w+)\/finalize$/)){const i=stripe.inv[m[1]];i.status='open';return{id:i.id,hosted_invoice_url:'https://invoice.stripe.com/'+i.id,invoice_pdf:'https://pdf/'+i.id};}

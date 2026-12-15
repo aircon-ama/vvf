@@ -50,6 +50,8 @@ const APP = {
   CALENDAR_NAME: 'AMA講習日程（テスト）', // setupCalendar で作るカレンダーの名前（本番切り替え時に「AMA講習日程」へ）
   FORM_URL: '',                // HPの申込ページのURL（空ならこのWebアプリのURL）。受講御礼メールのプラス1日練習パック案内に使う
 
+  AUTO_INVOICE: true,          // ホームページからの申込は、申込受付の後の見回り（10分以内）で請求書を自動で送る。止めるときはスクリプトプロパティ AUTO_INVOICE に off
+  WEB_APPLICATION: 'ホームページ（ダイレクト申込）', // フォームからの申込の「申込方法」。これ以外（電話などの手入力）は請求書を人が送る
   PAY_DAYS: 7,                 // 支払期限：請求書を送った日から7日（ただし講習開始日の前日まで）
   KONBINI_WITHIN_DAYS: 3,      // 講習開始日の3日前からコンビニ払いを追加（それまではカード・銀行振込のみ）
   WEEK_BEFORE_DAYS: 7,         // 1週間前メール：開始日の7日前
@@ -241,7 +243,9 @@ const F = {
   newEventKey: 'new_event_key', cancelScope: 'cancel_scope', refundId: 'stripe_refund_id', reduceCount: 'reduce_count', actionConfirm: 'action_confirm',
   people: 'people', listPrice: 'list_price', discount: 'discount', allPrice: 'all_price', alumniPlan: 'alumni_plan',
   name: 'name', kana: 'name_furigana', company: 'company', mail: 'mail', tel: 'tel_01',
-  postCode: 'post_code', pref: 'prefectures', invoiceAddress: 'invoice_address', addressee: 'addressee',
+  postCode: 'post_code', pref: 'prefectures', addressee: 'addressee',
+  street: 'address',                  // 以降住所（都道府県より後）。kintone の invoice_address は「〒＋郵便番号＋都道府県＋address」の計算式なので、ここに書かないと住所が抜ける
+  invoiceAddress: 'invoice_address',  // kintone側の自動計算（GASからの書き込みは計算結果で上書きされる）。読むだけ
   payment: 'payment', application: 'application', receipt: 'receipt',
   invoiceHonorific: 'invoice_honorifics', receiptHonorific: 'receipt_honorific',
   note: 'customer_note', token: 'submission_token',

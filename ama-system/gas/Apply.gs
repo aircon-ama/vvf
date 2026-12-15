@@ -3,7 +3,7 @@
  * 参照：Config / Util / KintoneApi / Pricing / Seats / CalendarSync / Mails / Workflow
  */
 
-const FORM_DATA_CACHE_KEY = 'form_data_v3';
+const FORM_DATA_CACHE_KEY = 'form_data_v4';
 const PHOTO_CACHE_KEY = 'form_photos_v1';
 
 /* ===================== フォームに渡すデータ ===================== */
@@ -52,6 +52,7 @@ function buildFormData_() {
     corpMinHeadcount: APP.CORP_MIN_HEADCOUNT,
     senderAddress: APP.SENDER_ADDRESS,
     payDays: APP.PAY_DAYS,
+    autoInvoice: autoInvoiceOn_(),
     contactTel: APP.CONTACT_TEL,
     contactMail: APP.REPLY_TO,
     schedules,
@@ -147,10 +148,10 @@ function submitApplication_(payload) {
       [F.tel]: digitsOnly_(app.phone),
       [F.postCode]: digitsOnly_(app.postal),
       [F.pref]: app.pref,
-      [F.invoiceAddress]: app.invoiceAddress,
+      [F.street]: app.street,   // invoice_address は kintone 側で「〒＋郵便番号＋都道府県＋以降住所」から自動計算される
       [F.addressee]: app.addressee,
       [F.payment]: app.payment,
-      [F.application]: 'ホームページ（ダイレクト申込）',
+      [F.application]: APP.WEB_APPLICATION,
       [F.receipt]: '必要',
       [F.invoiceHonorific]: '様',
       [F.receiptHonorific]: '様',
@@ -336,6 +337,7 @@ function normalizeApplication_(p) {
   return {
     token, items, company, name, kana, email, phone, pref, payment, note,
     postal: postalHyphen,
+    street: streetAfterPref_(pref, street),
     addressee: buildAddressee_(company, name),
     invoiceAddress: buildInvoiceAddress_(postalHyphen, pref, street),
   };

@@ -4,7 +4,7 @@
   "description": "AMA申込システムのシミュレーターと依存チェック",
   "scripts": {
     "deps": "node deps2.js ../gas",
-    "test": "for f in scen2 scen3 scen4 scen5 scen6 scen7 scen8 scen9 scen9b scen10 race2; do echo \"== $f\"; node run.js $f.js || exit 1; done && node deps2.js ../gas"
+    "test": "for f in scen2 scen3 scen4 scen5 scen6 scen7 scen8 scen9 scen9b scen10 scen11 scen12 race2; do echo \"== $f\"; node run.js $f.js || exit 1; done && node deps2.js ../gas"
   },
   "devDependencies": {
     "acorn": "^8.12.0"

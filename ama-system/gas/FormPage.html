@@ -231,10 +231,11 @@
     .foot { text-align: center; font-size: 11px; color: var(--muted); margin-top: 24px; }
 
     /* ---------- 読み込み中の表示（確認画面へ進むとき） ---------- */
-    .loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(245, 247, 250, .86); font-size: 13px; font-weight: 700; color: var(--brand); }
+    .loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(245, 247, 250, .95); font-size: 14px; font-weight: 700; color: var(--brand); }
     .spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid var(--tint-line); border-top-color: var(--brand); animation: spin .8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2s; } }
+    .loading-sub { max-width: 320px; padding: 0 20px; text-align: center; font-size: 12px; font-weight: 400; line-height: 1.7; color: var(--ink); }
   </style>
 </head>
 <body>
@@ -408,7 +409,7 @@
               <table class="tbl" id="thanksTable"></table>
               <h2 style="font-size: 15px; margin: 18px 0 8px;">このあとの流れ</h2>
               <ol class="flow">
-                <li>担当者が内容を確認のうえ、請求書をメールでお送りします。</li>
+                <li id="flowInvoice">担当者が内容を確認のうえ、請求書をメールでお送りします。</li>
                 <li id="flowPay">請求書のページから、期限までにお支払いください（クレジットカード・銀行振込）。</li>
                 <li>ご入金を確認しましたら、領収書と当日のご案内、受講前アンケートをお送りします。</li>
                 <li>講習の1週間前にも、あらためてご案内をお送りします。</li>
@@ -425,7 +426,7 @@
     <div class="foot">エアコンマートアカデミー（株式会社日昌設備工業）</div>
   </div>
 
-  <div id="loading" class="loading hidden" role="status" aria-live="polite"><div class="spinner"></div>入力内容を確認しています…</div>
+  <div id="loading" class="loading hidden" role="status" aria-live="polite"><div class="spinner"></div><div id="loadingText"></div><div id="loadingSub" class="loading-sub"></div></div>
 
   <script id="formData" type="application/json"><?!= formDataJson ?></script>
 
@@ -987,9 +988,9 @@
       $('submitErr').classList.add('hidden');
       // 少しだけ「確認中」の表示をはさんでから確認画面へ（押したことが伝わるように）
       $('toConfirmBtn').disabled = true;
-      $('loading').classList.remove('hidden');
+      showLoading('入力内容を確認しています…', '');
       setTimeout(() => {
-        $('loading').classList.add('hidden');
+        hideLoading();
         $('toConfirmBtn').disabled = false;
         setPage(2);
       }, 900);
@@ -1007,11 +1008,37 @@
       syncSubmitBtn();
     });
 
+    /* ---------- 読み込み中の表示（ぐるぐる＋案内文） ---------- */
+    let loadingTimer = null;
+    function showLoading(text, sub) {
+      $('loadingText').textContent = text;
+      $('loadingSub').textContent = sub || '';
+      $('loading').classList.remove('hidden');
+    }
+    function hideLoading() {
+      clearTimeout(loadingTimer);
+      loadingTimer = null;
+      $('loading').classList.add('hidden');
+    }
+    /** 送信中に画面を閉じようとしたら確認する（送信が途中で止まらないように） */
+    function warnLeave(e) { e.preventDefault(); e.returnValue = ''; }
+
     function setSubmitting(on) {
       isSubmitting = on;
       syncSubmitBtn();
       $('submitBtn').textContent = on ? '送信中...' : '申し込む';
       $('backBtn').disabled = on;
+      if (on) {
+        // 申込の登録とメール送信で10〜20秒ほどかかるため、待っていることが分かるようにする
+        showLoading('お申込みを送信しています…', '10〜20秒ほどかかる場合があります。画面を閉じたり、戻るボタンを押したりせずにお待ちください。');
+        loadingTimer = setTimeout(() => {
+          $('loadingSub').textContent = 'ただいま処理中です。もうしばらくお待ちください。（画面は閉じないでください）';
+        }, 15000);
+        window.addEventListener('beforeunload', warnLeave);
+      } else {
+        hideLoading();
+        window.removeEventListener('beforeunload', warnLeave);
+      }
     }
 
     $('submitBtn').addEventListener('click', () => {
@@ -1067,6 +1094,7 @@
       const mn = $('mailNotice');
       mn.classList.toggle('hidden', res.mailSent === false);
       mn.textContent = `メールは「${DATA.senderAddress || ''}」からお送りしています。15分以内に届かない場合は、迷惑メールフォルダなどに振り分けられていないかご確認ください。`;
+      if (DATA.autoInvoice) $('flowInvoice').textContent = 'このあと10分ほどで、請求書をメールでお送りします。';
       $('flowPay').textContent = `請求書のページから、お支払い期限（請求書の発行から${DATA.payDays || 7}日間・講習の前日まで）までにお支払いください（クレジットカード・銀行振込）。`;
       $('thanksLead').textContent = `${res.nameWithSama}、お申込みありがとうございます。お問い合わせの際は受付番号をお伝えください。`;
       fillTable($('thanksTable'), [

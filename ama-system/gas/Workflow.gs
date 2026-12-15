@@ -50,7 +50,8 @@ function reconcileAll_() {
   const sts = [ST.APPLIED, ST.WAIT, ST.REISSUE, ST.PAID, ST.CANCEL].map(s => `"${s}"`).join(',');
   const q = `(${F.status} in (${sts}) and ${F.end} >= "${from}") or (${F.status} in (${sts}) and ${F.no} = "") order by $id asc`;
   const recs = kGetRecords_(APP.APP_APPLICATIONS, q,
-    ['$id', F.no, F.status, F.mailSent, F.courseType, F.newEventKey, F.reduceCount, F.actionConfirm, F.start, F.end, F.stripeInvoiceId, F.dueDate, F.error]);
+    ['$id', F.no, F.status, F.mailSent, F.courseType, F.newEventKey, F.reduceCount, F.actionConfirm, F.start, F.end, F.stripeInvoiceId, F.dueDate, F.error,
+      F.application, F.token]);
   const invoiceStatus = invoiceStatusCache_();
   for (const r of recs) {
     if (Date.now() - started > 270000) { console.log('時間切れのため、残りは次回に処理します'); return; }
@@ -98,7 +99,7 @@ function needsWork_(r, invoiceStatus) {
   if (val_(r, F.error)) return true;  // エラー表示中 → やり直して、直っていればエラー欄を消す
   if (val_(r, F.newEventKey)) return true;
   if (wantsReduce_(r) && [ST.APPLIED, ST.WAIT, ST.PAID].indexOf(st) !== -1) return true;
-  if (st === ST.APPLIED) return !has(MAIL.APPLIED);
+  if (st === ST.APPLIED) return !has(MAIL.APPLIED) || (autoInvoiceOn_() && isWebApplication_(r) && !val_(r, F.stripeInvoiceId));
   if (st === ST.REISSUE) return true;
   if (st === ST.PAID) {
     if (!has(MAIL.PAID)) return true;
@@ -169,6 +170,17 @@ function completeManualRecord_(rec) {
   };
   if (!val_(rec, F.addressee)) update[F.addressee] = buildAddressee_(val_(rec, F.company), val_(rec, F.name));
   kUpdateRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'), toKintone_(update));
+  if (autoInvoiceOn_()) {
+    // 手入力の申込は請求書を自動で送らない（担当者が内容を確かめてから「請求書を送る」を押す）。通知に失敗しても受付は続ける
+    try {
+      notifyAdmin_(`手入力の申込：請求書は手動で送ってください（${no}）`,
+        `電話などで手入力された申込を受け付けました（${no}・${val_(rec, F.name)} 様）。\n` +
+        'ホームページからの申込ではないため、請求書は自動では送りません。内容を確認して「請求書を送る」を押してください。\n' +
+        recordUrl_(APP.APP_APPLICATIONS, val_(rec, '$id')));
+    } catch (err) {
+      console.error('手入力の申込の通知に失敗', err);
+    }
+  }
   return kGetRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'));
 }
 
@@ -202,7 +214,42 @@ function onApplied_(rec) {
   if (!hasMail_(rec, MAIL.APPLIED)) {
     const group = loadGroup_(rec).filter(r => !hasMail_(r, MAIL.APPLIED) && val_(r, F.status) !== ST.CANCEL);
     sendAndMark_(group, MAIL.APPLIED, mailApplied_(buildCtx_(group)));
+    rec = kGetRecord_(APP.APP_APPLICATIONS, val_(rec, '$id'));
   }
+  if (canAutoInvoice_(rec)) autoInvoice_(rec);
+}
+
+/* ===================== 請求書の自動送信 ===================== */
+
+/** 請求書の自動送信がオンか（Config の AUTO_INVOICE。スクリプトプロパティ AUTO_INVOICE＝off で止まる） */
+function autoInvoiceOn_() {
+  const p = String(prop_('AUTO_INVOICE') || '').trim().toLowerCase();
+  if (p === 'off' || p === 'false' || p === '0') return false;
+  if (p === 'on' || p === 'true' || p === '1') return true;
+  return APP.AUTO_INVOICE === true;
+}
+
+/** ホームページのフォームからの申込か（電話などで kintone に手入力した申込は対象外＝人が「請求書を送る」を押す） */
+function isWebApplication_(rec) {
+  return val_(rec, F.application) === APP.WEB_APPLICATION && !!val_(rec, F.token);
+}
+
+/** 自動で請求書を送ってよい申込か（申込受付メール済み・請求書なし・日程変更や人数変更の合図なし） */
+function canAutoInvoice_(rec) {
+  return autoInvoiceOn_() && isWebApplication_(rec)
+    && val_(rec, F.status) === ST.APPLIED && hasMail_(rec, MAIL.APPLIED)
+    && !val_(rec, F.stripeInvoiceId) && !val_(rec, F.newEventKey) && !wantsReduce_(rec);
+}
+
+/**
+ * 「請求書を送る」を自動で押して、そのまま請求書を作って送る（人が押したときと同じ処理）
+ * 押した後に請求書づくりで止まっても、「入金待ち・請求書なし」として次の見回りで作り直す
+ */
+function autoInvoice_(rec) {
+  const id = val_(rec, '$id');
+  runActionIfStill_(id, ACTION.INVOICE, ST.APPLIED);
+  const fresh = kGetRecord_(APP.APP_APPLICATIONS, id);
+  if (val_(fresh, F.status) === ST.WAIT && !val_(fresh, F.stripeInvoiceId)) issueInvoice_(fresh);
 }
 
 /** 入金待ち */
@@ -938,5 +985,6 @@ function buildCtx_(recs, extra) {
     totalEx: items.reduce((s, i) => s + i.exTax, 0),
     totalInc: items.reduce((s, i) => s + i.incTax, 0),
     formUrl: APP.FORM_URL || ScriptApp.getService().getUrl(),
+    autoInvoice: autoInvoiceOn_() && isWebApplication_(r0),   // 請求書を自動で送る申込か（申込受付メールの「今後の流れ」の文言が変わる）
   }, extra || {});
 }

@@ -113,9 +113,13 @@ function buildAddressee_(company, name) {
 /** 請求書の住所（郵便番号か都道府県以降を入力した人だけ。都道府県だけなら空） */
 function buildInvoiceAddress_(postalHyphen, pref, street) {
   if (!postalHyphen && !street) return '';
-  let s = street || '';
-  if (s.indexOf(pref) === 0) s = s.slice(pref.length).trim();
-  return [postalHyphen ? `〒${postalHyphen}` : '', `${pref}${s}`].filter(Boolean).join(' ');
+  return [postalHyphen ? `〒${postalHyphen}` : '', `${pref}${streetAfterPref_(pref, street)}`].filter(Boolean).join(' ');
+}
+
+/** 都道府県より後の住所（入力の先頭に都道府県が重ねて書かれていれば外す）。kintone の「以降住所（address）」に入れる */
+function streetAfterPref_(pref, street) {
+  const s = String(street || '').trim();
+  return pref && s.indexOf(pref) === 0 ? s.slice(pref.length).trim() : s;
 }
 
 /** 文字列の短い指紋（FNV-1a 32bit・16進）。Stripeの重複防止キーを「内容ごと」に分けるために使う */
